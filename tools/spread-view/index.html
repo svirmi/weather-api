@@ -51,10 +51,10 @@
   }
   .pairbox.active { border-color: var(--accent); }
   .pairbox .title {
-    color: var(--muted); font-size: 10px; display: flex; justify-content: space-between;
+    color: var(--muted); font-size: 12px; display: flex; justify-content: space-between;
     text-transform: uppercase; letter-spacing: 0.4px;
   }
-  .pairbox .title b { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .pairbox .title b { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
   .pairbox .leg { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
   .pairbox .leg + .leg { border-top: 1px solid var(--line); padding-top: 2px; }
   .pairbox .leg .name { color: var(--muted); font-size: 10px; width: 24px; }
@@ -305,8 +305,8 @@ function renderPairExtremes(pid) {
   const [nameA, nameB] = legNames(pid);
   const utc = (ts) => new Date(Number(ts) * 1000).toISOString().slice(5, -5) + "Z";
   const line = (label, p, cls) =>
-    '<div><span class="k ' + cls + '">' + label + '</span> <b>' + utc(p.ts) +
-    '</b> <b>' + Number(p.ratio).toFixed(6) + '</b> <span class="price">' +
+    '<div><span class="k ' + cls + '">' + label + '</span> <b>' +
+    Number(p.ratio).toFixed(6) + '</b> <span class="price">' + utc(p.ts) + ' ' +
     nameA + ' ' + Number(p.price_a).toFixed(2) + ' ' + nameB + ' ' +
     Number(p.price_b).toFixed(2) + '</span></div>';
   const gap = Math.abs(r.max.ts - r.min.ts);
