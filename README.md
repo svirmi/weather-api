@@ -21,7 +21,7 @@ Environment variables only. Defaults:
 
 | Var | Default |
 |---|---|
-| `SYMBOLS` | `XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT` |
+| `SYMBOLS` | `XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT` |
 | `POLL_INTERVAL_MS` | `1000` |
 | `BINANCE_BASE_URL` | `https://fapi.binance.com` |
 | `DB_DSN` | required |

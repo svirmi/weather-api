@@ -14,6 +14,7 @@ the two pairs captured by the 1 Hz L1 pilot:
 
 - **Gold / Silver:** `XAUUSDT / XAGUSDT`
 - **Platinum / Palladium:** `XPTUSDT / XPDUSDT`
+- **Platinum / Copper:** `XPTUSDT / COPPERUSDT`
 
 The pilot's deployed Go collector is the data owner, but this tool must not modify
 or endanger it. Data is served by a **new small read-only Go service** that is run
@@ -50,7 +51,7 @@ The stability rules that keep future development out of the collector are in
 | column | type | meaning |
 |---|---|---|
 | `ts_sec` | `timestamptz` | UTC second-truncated **cycle boundary**; PK with `symbol` |
-| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT` |
+| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`, `COPPERUSDT` |
 | `exch_time` | `timestamptz` | exchange bookTicker transaction time; can be ~14–75 s stale for XPT |
 | `bid`, `bid_qty`, `ask`, `ask_qty` | `numeric(20,8)` | resting L1 top-of-book price and size |
 
@@ -100,6 +101,7 @@ response; the page breaks the line at gaps and **never interpolates**. The bucke
 |---|---|---|---|
 | `XAU-XAG` | `XAUUSDT` | `XAGUSDT` | Gold / Silver |
 | `XPT-XPD` | `XPTUSDT` | `XPDUSDT` | Platinum / Palladium |
+| `XPT-COPPER` | `XPTUSDT` | `COPPERUSDT` | Platinum / Copper |
 
 The first symbol is always the numerator, matching the labels in the sketch.
 
@@ -195,7 +197,7 @@ oldest visible buckets are limited by pilot start, not by partition drops.
 
 Query parameters:
 
-- `pair` (required): `XAU-XAG` or `XPT-XPD`.
+- `pair` (required): `XAU-XAG`, `XPT-XPD`, or `XPT-COPPER`.
 - `range` (required): one of `45d`, `7d`, `1d`, `8h`, `1h`.
 
 Response `200`:
@@ -409,7 +411,7 @@ JavaScript, plain `<canvas>` rendering, no CDN, no build step. Open via
 1. Header: title `Pair Spread · 1 Hz L1 feed`; pair toggle buttons
    `Gold / Silver` and `Platinum / Palladium`; status dot at top right.
 2. A compact current-ratio badge for the active pair, e.g. `XAU/XAG 85.123456`.
-3. Four cards: `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`. Each shows the latest
+3. Three pair columns: XAU over XAG, XPT over XPD, XPT over COPPER. Each leg shows the latest
    **ask** and its age from `ts_sec`; empty state shows `no data` /
    `no rows in table`.
 4. Chart panel: range buttons `45D 7D 1D 8H 1H LIVE`, main ratio line with

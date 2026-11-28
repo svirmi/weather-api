@@ -158,7 +158,7 @@
                     }
                   },
                   "runtimeEnvironment": {
-                    "SYMBOLS": "XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT",
+                    "SYMBOLS": "XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT",
                     "LOG_LEVEL": "info"
                   },
                   "healthChecks": [

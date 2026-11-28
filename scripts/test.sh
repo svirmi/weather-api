@@ -5,7 +5,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.test.yml)
-BASE_SYMBOLS="${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT}"
+BASE_SYMBOLS="${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT}"
 WINDOW="${VERIFY_WINDOW_SEC:-180}"
 CHECK_WINDOW="${CHECK_WINDOW_SEC:-$WINDOW}"
 OUTAGE="${DB_OUTAGE_SEC:-180}"

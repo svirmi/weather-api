@@ -53,7 +53,7 @@ func Load(requireDSN bool) (*Config, error) {
 	}
 
 	var errs []string
-	c.Symbols = splitSymbols(envOr("SYMBOLS", "XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT"))
+	c.Symbols = splitSymbols(envOr("SYMBOLS", "XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT"))
 
 	var err error
 	if c.PollInterval, err = envDurationMS("POLL_INTERVAL_MS", 1000); err != nil {

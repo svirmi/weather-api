@@ -6,12 +6,13 @@ import (
 )
 
 func TestPairsAreFrozen(t *testing.T) {
-	if len(Pairs) != 2 {
-		t.Fatalf("len(Pairs) = %d, want 2", len(Pairs))
+	if len(Pairs) != 3 {
+		t.Fatalf("len(Pairs) = %d, want 3", len(Pairs))
 	}
 	for _, tc := range []struct{ id, num, den string }{
 		{"XAU-XAG", "XAUUSDT", "XAGUSDT"},
 		{"XPT-XPD", "XPTUSDT", "XPDUSDT"},
+		{"XPT-COPPER", "XPTUSDT", "COPPERUSDT"},
 	} {
 		p, err := ParsePair(tc.id)
 		if err != nil {

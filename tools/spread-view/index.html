@@ -44,7 +44,7 @@
   #status.ok .dot { background: var(--green); }
   #status.error .dot { background: var(--red); }
   #status.error { color: var(--red); }
-  .metrics { display: grid; grid-template-columns: 1.15fr 1.15fr 0.9fr; gap: 8px; margin-bottom: 8px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr 1fr 0.8fr; gap: 8px; margin-bottom: 8px; }
   .pairbox, .service {
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     padding: 6px 9px; min-height: 54px;
@@ -104,6 +104,7 @@
   <div class="toggle">
     <button id="pair-xau" data-pair="XAU-XAG">Gold / Silver</button>
     <button id="pair-xpt" data-pair="XPT-XPD">Platinum / Palladium</button>
+    <button id="pair-copper" data-pair="XPT-COPPER">Platinum / Copper</button>
   </div>
   <div class="badge" id="badge">—</div>
   <div id="status"><span class="dot"></span><span id="status-text">connecting…</span></div>
@@ -112,6 +113,7 @@
 <div class="metrics">
   <div class="pairbox" id="pairbox-xau"></div>
   <div class="pairbox" id="pairbox-xpt"></div>
+  <div class="pairbox" id="pairbox-copper"></div>
   <div class="service" id="health">health: connecting…</div>
 </div>
 
@@ -139,7 +141,8 @@ document.getElementById("api-base").textContent = API;
 
 const PAIRS = {
   "XAU-XAG": { label: "Gold / Silver", num: "XAUUSDT", den: "XAGUSDT", short: "XAU/XAG" },
-  "XPT-XPD": { label: "Platinum / Palladium", num: "XPTUSDT", den: "XPDUSDT", short: "XPT/XPD" }
+  "XPT-XPD": { label: "Platinum / Palladium", num: "XPTUSDT", den: "XPDUSDT", short: "XPT/XPD" },
+  "XPT-COPPER": { label: "Platinum / Copper", num: "XPTUSDT", den: "COPPERUSDT", short: "XPT/COPPER" }
 };
 const RANGES = [
   { id: "45d", bucketSec: 900 },
@@ -317,7 +320,9 @@ function renderPairExtremes(pid) {
 
 function renderCards() {
   const nowSec = Math.floor(Date.now() / 1000);
-  for (const [pid, boxID] of [["XAU-XAG", "pairbox-xau"], ["XPT-XPD", "pairbox-xpt"]]) {
+  for (const [pid, boxID] of [
+    ["XAU-XAG", "pairbox-xau"], ["XPT-XPD", "pairbox-xpt"], ["XPT-COPPER", "pairbox-copper"]
+  ]) {
     const p = PAIRS[pid];
     const el = $(boxID);
     el.className = "pairbox" + (state.pair === pid ? " active" : "");
@@ -339,7 +344,7 @@ function renderCards() {
 
 async function pollL1() {
   const now = Math.floor(Date.now() / 1000);
-  const symbols = ["XAUUSDT", "XAGUSDT", "XPTUSDT", "XPDUSDT"];
+  const symbols = ["XAUUSDT", "XAGUSDT", "XPTUSDT", "XPDUSDT", "COPPERUSDT"];
   try {
     const responses = await Promise.all(symbols.map((sym) =>
       getJSON(API + "/api/v1/rows?symbol=" + sym + "&from=" + (now - 600) +

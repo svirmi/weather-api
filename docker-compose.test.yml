@@ -3,7 +3,7 @@ services:
     build: .
     command: ["fake", "--addr=:8080", "--scenario=${FAKE_SCENARIO:-normal}"]
     environment:
-      SYMBOLS: ${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT}
+      SYMBOLS: ${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT}
 
   collector:
     depends_on:
@@ -12,4 +12,4 @@ services:
     environment:
       BINANCE_BASE_URL: http://fake:8080
       RETENTION_DAYS: "45"
-      SYMBOLS: ${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT}
+      SYMBOLS: ${SYMBOLS:-XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT}

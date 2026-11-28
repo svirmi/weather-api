@@ -22,10 +22,11 @@ const (
 
 // Symbols is the allow-list of queryable symbols.
 var Symbols = map[string]bool{
-	"XAUUSDT": true,
-	"XAGUSDT": true,
-	"XPTUSDT": true,
-	"XPDUSDT": true,
+	"XAUUSDT":    true,
+	"XAGUSDT":    true,
+	"XPTUSDT":    true,
+	"XPDUSDT":    true,
+	"COPPERUSDT": true,
 }
 
 // Row is one raw book_l1 observation. Timestamps are epoch seconds.
