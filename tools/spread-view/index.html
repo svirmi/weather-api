@@ -44,7 +44,7 @@
   #status.ok .dot { background: var(--green); }
   #status.error .dot { background: var(--red); }
   #status.error { color: var(--red); }
-  .metrics { display: grid; grid-template-columns: 1fr 1fr 0.95fr 1.55fr; gap: 8px; margin-bottom: 8px; }
+  .metrics { display: grid; grid-template-columns: 1.15fr 1.15fr 0.9fr; gap: 8px; margin-bottom: 8px; }
   .pairbox, .service {
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     padding: 6px 9px; min-height: 54px;
@@ -60,6 +60,11 @@
   .pairbox .leg .name { color: var(--muted); font-size: 10px; width: 24px; }
   .pairbox .leg .px { font-size: 14px; font-variant-numeric: tabular-nums; }
   .pairbox .leg .sub { color: var(--muted); font-size: 10px; margin-left: auto; }
+  .pairbox .ex { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; font-size: 10px; line-height: 1.45; }
+  .pairbox .ex .k { color: #64748b; font-size: 9px; text-transform: uppercase; letter-spacing: 0.3px; }
+  .pairbox .ex .ok { color: var(--green); }
+  .pairbox .ex .bad { color: var(--red); }
+  .pairbox .ex .price { color: var(--muted); font-size: 9px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; position: relative; }
   .ranges { display: flex; gap: 8px; margin-bottom: 12px; }
   .ranges button { padding: 4px 12px; font-size: 12px; }
@@ -104,7 +109,6 @@
   <div class="pairbox" id="pairbox-xau"></div>
   <div class="pairbox" id="pairbox-xpt"></div>
   <div class="service" id="health">health: connecting…</div>
-  <div class="service" id="extremes">extremes: loading…</div>
 </div>
 
 <div class="panel">
@@ -151,8 +155,7 @@ const state = {
   liveByPair: {},
   l1: {},
   health: null,
-  extremes: null,
-  extremesError: null,
+  extremesByPair: {},
   cursors: {},
   latestByPair: {},
   pollTimer: null,
@@ -276,7 +279,6 @@ function setPair(id) {
   [...document.querySelectorAll(".toggle button")].forEach((b) => b.classList.toggle("active", b.dataset.pair === id));
   if (state.range === "LIVE") pollLive();
   else loadHistory();
-  loadExtremes();
 }
 
 function renderLeg(sym, snap, nowSec) {
@@ -291,6 +293,24 @@ function renderLeg(sym, snap, nowSec) {
          '</span><span class="sub">bid ' + Number(snap.bid).toFixed(4) + ' · ' + age + 's</span></div>';
 }
 
+function renderPairExtremes(pid) {
+  const ex = state.extremesByPair[pid];
+  if (!ex) return '<div class="ex"><span class="k">extremes</span> loading…</div>';
+  if (ex.error) return '<div class="ex"><span class="k bad">extremes</span> ' + ex.error + '</div>';
+  const r = ex.data;
+  const [nameA, nameB] = legNames(pid);
+  const utc = (ts) => new Date(Number(ts) * 1000).toISOString().slice(5, -5) + "Z";
+  const line = (label, p, cls) =>
+    '<div><span class="k ' + cls + '">' + label + '</span> <b>' + utc(p.ts) +
+    '</b> <b>' + Number(p.ratio).toFixed(6) + '</b> <span class="price">' +
+    nameA + ' ' + Number(p.price_a).toFixed(2) + ' ' + nameB + ' ' +
+    Number(p.price_b).toFixed(2) + '</span></div>';
+  const gap = Math.abs(r.max.ts - r.min.ts);
+  return '<div class="ex">' + line("min", r.min, "ok") + line("max", r.max, "bad") +
+    '<div><span class="k">range</span> <b>' + Number(r.range_pct).toFixed(2) +
+    '%</b> <span class="k">gap</span> <b>' + gap + 's</b></div></div>';
+}
+
 function renderCards() {
   const nowSec = Math.floor(Date.now() / 1000);
   for (const [pid, boxID] of [["XAU-XAG", "pairbox-xau"], ["XPT-XPD", "pairbox-xpt"]]) {
@@ -299,9 +319,12 @@ function renderCards() {
     el.className = "pairbox" + (state.pair === pid ? " active" : "");
     const a = state.l1[p.num], b = state.l1[p.den];
     const ratio = (a && b && b.ask) ? a.ask / b.ask : null;
-    el.innerHTML = '<div class="title"><span>' + p.short + '</span><b>' +
+    const ex = state.extremesByPair[pid];
+    const windowLabel = ex && ex.data ? " · " + ex.data.range.toUpperCase() : "";
+    el.innerHTML = '<div class="title"><span>' + p.short + windowLabel + '</span><b>' +
                    (ratio == null ? "—" : Number(ratio).toFixed(6)) + '</b></div>' +
-                   renderLeg(p.num, a, nowSec) + renderLeg(p.den, b, nowSec);
+                   renderLeg(p.num, a, nowSec) + renderLeg(p.den, b, nowSec) +
+                   renderPairExtremes(pid);
   }
   const latest = lastValue(state.pair);
   $("badge").innerHTML = "";
@@ -325,7 +348,6 @@ async function pollL1() {
     // Keep the last good snapshot; the panel will show its age.
   }
   renderCards();
-  renderExtremes();
 }
 
 async function loadHealth() {
@@ -364,53 +386,32 @@ function renderHealth() {
 
 async function loadExtremes() {
   const range = state.range === "LIVE" ? "1h" : state.range;
-  state.extremes = null;
-  state.extremesError = null;
-  try {
-    const url = API + "/api/v1/spread/extremes?pair=" + encodeURIComponent(state.pair) +
-                "&range=" + encodeURIComponent(range);
-    const r = await getJSON(url);
-    state.extremes = (r.min && r.max) ? r : null;
-  } catch (e) {
-    const msg = String((e && e.message) || e);
-    state.extremesError = msg.includes("422") ? "Not enough data" :
-                          msg.includes("404") ? "endpoint not deployed" : msg;
+  for (const pid of Object.keys(PAIRS)) {
+    state.extremesByPair[pid] = null;
   }
-  renderExtremes();
-  render();
+  const pairs = Object.keys(PAIRS);
+  const results = await Promise.all(pairs.map(async (pid) => {
+    try {
+      const url = API + "/api/v1/spread/extremes?pair=" + encodeURIComponent(pid) +
+                  "&range=" + encodeURIComponent(range);
+      const r = await getJSON(url);
+      return { pid, data: (r.min && r.max) ? r : null, error: null };
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      const error = msg.includes("422") ? "Not enough data" :
+                    msg.includes("404") ? "endpoint not deployed" : msg;
+      return { pid, data: null, error };
+    }
+  }));
+  for (const r of results) {
+    state.extremesByPair[r.pid] = { data: r.data, error: r.error };
+  }
+  renderCards();
 }
 
 function legNames(pairId) {
   const p = PAIRS[pairId] || PAIRS["XAU-XAG"];
   return [p.num.replace(/USDT$/, ""), p.den.replace(/USDT$/, "")];
-}
-
-function renderExtremes() {
-  const el = $("extremes");
-  const r = state.extremes;
-  if (!r) {
-    el.innerHTML = '<div class="row"><span class="k">extremes</span><b class="bad">' +
-                   (state.extremesError || "Not enough data") + '</b></div>';
-    return;
-  }
-  const [nameA, nameB] = legNames(state.pair);
-  const pair = PAIRS[state.pair];
-  const a = state.l1[pair.num], b = state.l1[pair.den];
-  const current = (a && b && b.ask) ? (a.ask / b.ask).toFixed(6) : "—";
-  const utc = (ts) => new Date(Number(ts) * 1000).toISOString().slice(5, -5) + "Z";
-  const line = (label, p, cls) =>
-    '<div class="row"><span class="k ' + cls + '">' + label + '</span>' +
-    '<b>' + utc(p.ts) + '</b><b>' + Number(p.ratio).toFixed(6) + '</b>' +
-    '<span class="small">' + nameA + ' <b>' + Number(p.price_a).toFixed(4) + '</b> ' +
-    nameB + ' <b>' + Number(p.price_b).toFixed(4) + '</b></span></div>';
-  const gapMin = Math.min(r.min.ts, r.max.ts), gapMax = Math.max(r.min.ts, r.max.ts);
-  el.innerHTML =
-    '<div class="row"><span class="k">extremes</span><span class="k">window</span><b>' +
-      r.range.toUpperCase() + '</b><span class="k">now</span><b>' + current + '</b></div>' +
-    line("min", r.min, "ok") + line("max", r.max, "bad") +
-    '<div class="row"><span class="k">range</span><b>' +
-      Number(r.range_pct).toFixed(2) + '%</b><span class="k">gap</span><b>' +
-      (gapMax - gapMin) + 's</b></div>';
 }
 
 function prep(canvas) {
@@ -534,9 +535,10 @@ function draw(canvas, points, kind) {
     ctx.stroke();
   }
 
-  if (kind === "main" && state.extremes) {
+  const activeExtremes = state.extremesByPair[state.pair];
+  if (kind === "main" && activeExtremes && activeExtremes.data) {
     for (const [key, color] of [["min", "#34d399"], ["max", "#f87171"]]) {
-      const p = state.extremes[key];
+      const p = activeExtremes.data[key];
       if (!p || p.ts < t0 || p.ts > t1) continue;
       const x = xForT(p.ts), y = yForV(Number(p.ratio));
       ctx.beginPath();

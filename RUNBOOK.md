@@ -169,14 +169,14 @@ limited to 2 req/s (burst 4); the cached dashboard endpoint uses the general
 20 req/s limit. Open the page directly — it defaults to the deployed public
 URL, or override with `?api=<base-url>`.
 The same page is now a compact dashboard: two pair columns (numerator above
-denominator, e.g. XAU over XAG) built from `/api/v1/rows`, plus service columns
-with a 1 h health strip
-(`/api/v1/stats`, refreshed every 60 s to respect the rate limit) and the true
-min/max extremes, alongside the pair-ratio chart. Session windows are no
-longer shown in the UI, though `/api/v1/sessions` remains available. The page
-is embedded in the collector binary and served at `/chart` on the same public
-endpoint, so there is no separate static host and no need for the `?api=`
-override there.
+denominator, e.g. XAU over XAG) built from `/api/v1/rows`, each carrying its
+own true min/max extremes, range % and gap from `/api/v1/spread/extremes`; a
+third column holds the 1 h health strip from `/api/v1/stats` (refreshed every
+60 s to respect the rate limit). Chart markers use the active pair's extremes.
+Session windows are no longer shown in the UI, though `/api/v1/sessions`
+remains available. The page is embedded in the collector binary and served at
+`/chart` on the same public endpoint, so there is no separate static host and
+no need for the `?api=` override there.
 
 API-specific counters are mirrored into `/metrics` and are also exposed at
 `/api/v1/rawproxy-metrics` and `/api/v1/spread-metrics` (including
