@@ -186,6 +186,14 @@ limits general API traffic to 20 req/s (burst 40) and `/api/v1/stats` to 1 req/s
 (burst 2). This is a mitigation, **not** authentication: all clients behind the
 ingress share the bucket, and a determined caller can still reach the data.
 
+## Ratio consistency check
+
+`scripts/check_ratio_consistency.sh` verifies that true extremes do not drift
+between nested history windows: for each preset it compares min/max/range/point
+counts, checks each timestamp against the window, confirms `ratio = price_a /
+price_b`, and cross-checks both asks against raw `/api/v1/rows` records. It uses
+the uncached `/fresh` endpoint and prints `PASS`/`FAIL`.
+
 ## Local daily report
 
 `cmd/analyze` turns the proxy endpoints into a compact JSON report: per-symbol
