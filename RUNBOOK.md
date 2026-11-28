@@ -168,8 +168,9 @@ presets. For signal consumers that need uncached values, use
 limited to 2 req/s (burst 4); the cached dashboard endpoint uses the general
 20 req/s limit. Open the page directly — it defaults to the deployed public
 URL, or override with `?api=<base-url>`.
-The same page is now a compact dashboard: direct L1 cards for all four symbols
-(from `/api/v1/rows`), plus a two-line status block with a 1 h health strip
+The same page is now a compact dashboard: two pair columns (numerator above
+denominator, e.g. XAU over XAG) built from `/api/v1/rows`, plus service columns
+with a 1 h health strip
 (`/api/v1/stats`, refreshed every 60 s to respect the rate limit) and the true
 min/max extremes, alongside the pair-ratio chart. Session windows are no
 longer shown in the UI, though `/api/v1/sessions` remains available. The page

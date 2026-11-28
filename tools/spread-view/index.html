@@ -44,12 +44,22 @@
   #status.ok .dot { background: var(--green); }
   #status.error .dot { background: var(--red); }
   #status.error { color: var(--red); }
-  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-height: 54px; }
-  .card .sym { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 5px; }
-  .card .sym::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #475569; }
-  .card .val { font-size: 16px; margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .card .sub { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr 0.95fr 1.55fr; gap: 8px; margin-bottom: 8px; }
+  .pairbox, .service {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 9px; min-height: 54px;
+  }
+  .pairbox.active { border-color: var(--accent); }
+  .pairbox .title {
+    color: var(--muted); font-size: 10px; display: flex; justify-content: space-between;
+    text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .pairbox .title b { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .pairbox .leg { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+  .pairbox .leg + .leg { border-top: 1px solid var(--line); padding-top: 2px; }
+  .pairbox .leg .name { color: var(--muted); font-size: 10px; width: 24px; }
+  .pairbox .leg .px { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .pairbox .leg .sub { color: var(--muted); font-size: 10px; margin-left: auto; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; position: relative; }
   .ranges { display: flex; gap: 8px; margin-bottom: 12px; }
   .ranges button { padding: 4px 12px; font-size: 12px; }
@@ -62,17 +72,17 @@
     padding: 8px 10px; font-size: 12px; color: var(--text);
     white-space: pre; font-variant-numeric: tabular-nums; z-index: 5;
   }
-  .statusbar {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    padding: 6px 10px; margin-bottom: 8px; font-size: 11px; color: var(--muted);
+  .service {
+    font-size: 11px; color: var(--muted); line-height: 1.6;
   }
-  .statusline { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; min-height: 15px; }
-  .statusline + .statusline { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
-  .statusline b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .statusline .ok { color: var(--green); }
-  .statusline .bad { color: var(--red); }
+  .service span { display: inline-block; margin-right: 8px; white-space: nowrap; }
+  .service b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .service .ok { color: var(--green); }
+  .service .bad { color: var(--red); }
   .foot { color: #64748b; font-size: 11px; margin-top: 10px; }
-  @media (max-width: 800px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 900px) {
+    .metrics { grid-template-columns: 1fr 1fr; }
+  }
 </style>
 </head>
 <body>
@@ -86,11 +96,11 @@
   <div id="status"><span class="dot"></span><span id="status-text">connecting…</span></div>
 </header>
 
-<div class="cards" id="cards"></div>
-
-<div class="statusbar">
-  <div class="statusline" id="health">health: connecting…</div>
-  <div class="statusline" id="extremes">extremes: loading…</div>
+<div class="metrics">
+  <div class="pairbox" id="pairbox-xau"></div>
+  <div class="pairbox" id="pairbox-xpt"></div>
+  <div class="service" id="health">health: connecting…</div>
+  <div class="service" id="extremes">extremes: loading…</div>
 </div>
 
 <div class="panel">
@@ -265,32 +275,29 @@ function setPair(id) {
   loadExtremes();
 }
 
+function renderLeg(sym, snap, nowSec) {
+  const name = sym.replace(/USDT$/, "");
+  if (!snap) {
+    return '<div class="leg"><span class="name">' + name +
+           '</span><span class="px">no data</span><span class="sub">no rows</span></div>';
+  }
+  const age = Math.max(0, nowSec - Number(snap.ts));
+  return '<div class="leg"><span class="name">' + name +
+         '</span><span class="px">' + Number(snap.ask).toFixed(4) +
+         '</span><span class="sub">bid ' + Number(snap.bid).toFixed(4) + ' · ' + age + 's</span></div>';
+}
+
 function renderCards() {
-  const cards = $("cards");
-  cards.innerHTML = "";
-  const symbols = ["XAUUSDT", "XAGUSDT", "XPTUSDT", "XPDUSDT"];
   const nowSec = Math.floor(Date.now() / 1000);
-  for (const sym of symbols) {
-    const snap = state.l1[sym];
-    const value = snap ? snap.ask : null;
-    const el = document.createElement("div");
-    el.className = "card";
-    const symEl = document.createElement("div");
-    symEl.className = "sym";
-    symEl.textContent = sym.replace(/USDT$/, "");
-    const valEl = document.createElement("div");
-    valEl.className = "val";
-    valEl.textContent = value == null ? "no data" : Number(value).toFixed(4);
-    const subEl = document.createElement("div");
-    subEl.className = "sub";
-    if (snap) {
-      const age = Math.max(0, nowSec - Number(snap.ts));
-      subEl.textContent = "bid " + Number(snap.bid).toFixed(4) + " · " + age + "s ago";
-    } else {
-      subEl.textContent = "no rows in table";
-    }
-    el.append(symEl, valEl, subEl);
-    cards.appendChild(el);
+  for (const [pid, boxID] of [["XAU-XAG", "pairbox-xau"], ["XPT-XPD", "pairbox-xpt"]]) {
+    const p = PAIRS[pid];
+    const el = $(boxID);
+    el.className = "pairbox" + (state.pair === pid ? " active" : "");
+    const a = state.l1[p.num], b = state.l1[p.den];
+    const ratio = (a && b && b.ask) ? a.ask / b.ask : null;
+    el.innerHTML = '<div class="title"><span>' + p.short + '</span><b>' +
+                   (ratio == null ? "—" : Number(ratio).toFixed(6)) + '</b></div>' +
+                   renderLeg(p.num, a, nowSec) + renderLeg(p.den, b, nowSec);
   }
   const latest = lastValue(state.pair);
   $("badge").innerHTML = "";
