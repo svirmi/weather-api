@@ -170,16 +170,20 @@ func serve(_ []string, doMigrate bool, log *slog.Logger) error {
 	reg.AddSource("rawproxy", rawMetrics.Render)
 	reg.AddSource("spread", spreadMetrics.Render)
 
-	// Public port mitigation: a shared token bucket, stricter on /stats because
-	// it runs four sequential queries under one 10 s context.
+	// Public port mitigation: shared token buckets. /stats runs four sequential
+	// queries; the uncached extremes path re-scans raw rows on every call.
 	generalLimited := rawproxy.NewRateLimiter(20, 40).Middleware(apiMux)
 	statsLimited := rawproxy.NewRateLimiter(1, 2).Middleware(apiMux)
+	freshLimited := rawproxy.NewRateLimiter(2, 4).Middleware(apiMux)
 	limitedAPI := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/stats" {
+		switch r.URL.Path {
+		case "/api/v1/stats":
 			statsLimited.ServeHTTP(w, r)
-			return
+		case "/api/v1/spread/extremes/fresh":
+			freshLimited.ServeHTTP(w, r)
+		default:
+			generalLimited.ServeHTTP(w, r)
 		}
-		generalLimited.ServeHTTP(w, r)
 	})
 	opsSrv.Mount("/api/v1/", rawproxy.DefaultMiddleware(limitedAPI))
 

@@ -141,6 +141,25 @@ func TestExtremesContract(t *testing.T) {
 	}
 }
 
+func TestFreshExtremesBypassesCache(t *testing.T) {
+	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	store := &fakeStore{
+		points: 100,
+		min:    &Point{T: 1000, N: 1, Ratio: 80, AskA: 4000, AskB: 50},
+		max:    &Point{T: 2000, N: 1, Ratio: 90, AskA: 4500, AskB: 50},
+	}
+	_, mux := newTestHandler(store, &now)
+	for i := 0; i < 2; i++ {
+		rec := request(t, mux, http.MethodGet, "/api/v1/spread/extremes/fresh?pair=XAU-XAG&range=1d")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if store.extremesCalls != 2 {
+		t.Errorf("extremes calls = %d, want 2 (uncached)", store.extremesCalls)
+	}
+}
+
 func TestExtremesNotEnoughData(t *testing.T) {
 	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	_, mux := newTestHandler(&fakeStore{points: 1}, &now)

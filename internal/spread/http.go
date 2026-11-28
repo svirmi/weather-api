@@ -15,12 +15,13 @@ import (
 )
 
 const (
-	historyPath   = "/api/v1/spread"
-	livePath      = "/api/v1/spread/live"
-	extremesPath  = "/api/v1/spread/extremes"
-	cacheTTL      = 60 * time.Second
-	maxCacheKey   = 10
-	extremesBasis = "ask"
+	historyPath       = "/api/v1/spread"
+	livePath          = "/api/v1/spread/live"
+	extremesPath      = "/api/v1/spread/extremes"
+	extremesFreshPath = "/api/v1/spread/extremes/fresh"
+	cacheTTL          = 60 * time.Second
+	maxCacheKey       = 10
+	extremesBasis     = "ask"
 )
 
 // StoreReader is the Read side used by the handlers. A fixture-backed fake in
@@ -178,6 +179,7 @@ func (h *Handler) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc(historyPath, h.handleHistory)
 	mux.HandleFunc(livePath, h.handleLive)
 	mux.HandleFunc(extremesPath, h.handleExtremes)
+	mux.HandleFunc(extremesFreshPath, h.handleFreshExtremes)
 }
 
 // Register attaches the v1 routes to a mux. CORS is applied by the caller.
@@ -256,6 +258,21 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleExtremes(w http.ResponseWriter, r *http.Request) {
+	h.serveExtremes(w, r, true)
+}
+
+// handleFreshExtremes bypasses the cache entirely. It is intended for signal
+// consumers that need the latest raw min/max rather than the 60 s dashboard
+// snapshot. The caller applies a stricter rate limit.
+func (h *Handler) handleFreshExtremes(w http.ResponseWriter, r *http.Request) {
+	h.serveExtremes(w, r, false)
+}
+
+func (h *Handler) serveExtremes(w http.ResponseWriter, r *http.Request, useCache bool) {
+	path := extremesPath
+	if !useCache {
+		path = extremesFreshPath
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
@@ -273,23 +290,25 @@ func (h *Handler) handleExtremes(w http.ResponseWriter, r *http.Request) {
 
 	to := h.Now().UTC()
 	from := to.Add(-preset.Window)
-	key := cacheKey{Kind: "extremes", Pair: pair.ID, Range: preset.Name}
-	if body, ok := h.Cache.Get(key); ok {
-		h.Metrics.record(extremesPath, false, true, 0)
-		writeBody(w, body)
-		return
+	if useCache {
+		key := cacheKey{Kind: "extremes", Pair: pair.ID, Range: preset.Name}
+		if body, ok := h.Cache.Get(key); ok {
+			h.Metrics.record(path, false, true, 0)
+			writeBody(w, body)
+			return
+		}
 	}
 
 	start := h.Now()
 	n, minPoint, maxPoint, err := h.Store.Extremes(r.Context(), pair, preset, from, to)
 	elapsed := h.Now().Sub(start)
 	if err != nil {
-		h.Metrics.record(extremesPath, true, false, elapsed)
+		h.Metrics.record(path, true, false, elapsed)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if n < 2 || minPoint == nil || maxPoint == nil {
-		h.Metrics.record(extremesPath, true, false, elapsed)
+		h.Metrics.record(path, true, false, elapsed)
 		writeError(w, http.StatusUnprocessableEntity, errors.New("not enough data"))
 		return
 	}
@@ -309,12 +328,14 @@ func (h *Handler) handleExtremes(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := json.Marshal(resp)
 	if err != nil {
-		h.Metrics.record(extremesPath, true, false, elapsed)
+		h.Metrics.record(path, true, false, elapsed)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	h.Cache.Put(key, body)
-	h.Metrics.record(extremesPath, false, false, elapsed)
+	if useCache {
+		h.Cache.Put(cacheKey{Kind: "extremes", Pair: pair.ID, Range: preset.Name}, body)
+	}
+	h.Metrics.record(path, false, false, elapsed)
 	writeBody(w, body)
 }
 
