@@ -73,9 +73,13 @@
     white-space: pre; font-variant-numeric: tabular-nums; z-index: 5;
   }
   .service {
-    font-size: 11px; color: var(--muted); line-height: 1.6;
+    font-size: 11px; color: var(--muted); line-height: 1.5;
   }
-  .service span { display: inline-block; margin-right: 8px; white-space: nowrap; }
+  .service .row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+  .service .row + .row { margin-top: 2px; }
+  .service span { display: inline-block; white-space: nowrap; }
+  .service .k { color: #64748b; font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .service .small { color: var(--muted); font-size: 10px; }
   .service b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
   .service .ok { color: var(--green); }
   .service .bad { color: var(--red); }
@@ -321,6 +325,7 @@ async function pollL1() {
     // Keep the last good snapshot; the panel will show its age.
   }
   renderCards();
+  renderExtremes();
 }
 
 async function loadHealth() {
@@ -347,12 +352,14 @@ function renderHealth() {
   }
   const ok = minCov >= 99.5 && dup === 0 && ratio >= 0.99 && r.future_ok && !r.aged_partitions.length;
   el.innerHTML =
-    '<span class="' + (ok ? "ok" : "bad") + '">health <b>' + (ok ? "PASS" : "CHECK") + '</b></span>' +
-    '<span>1h coverage <b>' + (isFinite(minCov) ? minCov.toFixed(2) : "—") + '%</b></span>' +
-    '<span>dup <b>' + dup + '</b></span>' +
-    '<span>bid&lt;ask <b>' + ratio.toFixed(4) + '</b></span>' +
-    '<span>max gap <b>' + gap + 's</b></span>' +
-    '<span>partitions <b>' + r.future_partitions + '</b></span>';
+    '<div class="row"><span class="k">health</span><b class="' + (ok ? "ok" : "bad") + '">' +
+      (ok ? "PASS" : "CHECK") + '</b><span class="k">window</span><b>1H</b></div>' +
+    '<div class="row"><span class="k">coverage</span><b>' +
+      (isFinite(minCov) ? minCov.toFixed(2) : "—") + '%</b>' +
+      '<span class="k">dup</span><b>' + dup + '</b>' +
+      '<span class="k">bid&lt;ask</span><b>' + ratio.toFixed(4) + '</b></div>' +
+    '<div class="row"><span class="k">max gap</span><b>' + gap + 's</b>' +
+      '<span class="k">parts</span><b>' + r.future_partitions + '</b></div>';
 }
 
 async function loadExtremes() {
@@ -382,22 +389,28 @@ function renderExtremes() {
   const el = $("extremes");
   const r = state.extremes;
   if (!r) {
-    el.innerHTML = '<span>extremes: <b class="bad">' +
-                   (state.extremesError || "Not enough data") + '</b></span>';
+    el.innerHTML = '<div class="row"><span class="k">extremes</span><b class="bad">' +
+                   (state.extremesError || "Not enough data") + '</b></div>';
     return;
   }
   const [nameA, nameB] = legNames(state.pair);
-  const line = (label, p, cls) => {
-    const utc = new Date(Number(p.ts) * 1000).toISOString();
-    return '<span class="' + cls + '">' + label + ' <b>' + utc + '</b> ' +
-           'ratio <b>' + Number(p.ratio).toFixed(6) + '</b> ' +
-           nameA + ' <b>' + Number(p.price_a).toFixed(4) + '</b> ' +
-           nameB + ' <b>' + Number(p.price_b).toFixed(4) + '</b></span>';
-  };
+  const pair = PAIRS[state.pair];
+  const a = state.l1[pair.num], b = state.l1[pair.den];
+  const current = (a && b && b.ask) ? (a.ask / b.ask).toFixed(6) : "—";
+  const utc = (ts) => new Date(Number(ts) * 1000).toISOString().slice(5, -5) + "Z";
+  const line = (label, p, cls) =>
+    '<div class="row"><span class="k ' + cls + '">' + label + '</span>' +
+    '<b>' + utc(p.ts) + '</b><b>' + Number(p.ratio).toFixed(6) + '</b>' +
+    '<span class="small">' + nameA + ' <b>' + Number(p.price_a).toFixed(4) + '</b> ' +
+    nameB + ' <b>' + Number(p.price_b).toFixed(4) + '</b></span></div>';
   const gapMin = Math.min(r.min.ts, r.max.ts), gapMax = Math.max(r.min.ts, r.max.ts);
-  el.innerHTML = line("min", r.min, "ok") + line("max", r.max, "bad") +
-    '<span>range <b>' + Number(r.range_pct).toFixed(2) + '%</b></span>' +
-    '<span>gap <b>' + (gapMax - gapMin) + 's</b></span>';
+  el.innerHTML =
+    '<div class="row"><span class="k">extremes</span><span class="k">window</span><b>' +
+      r.range.toUpperCase() + '</b><span class="k">now</span><b>' + current + '</b></div>' +
+    line("min", r.min, "ok") + line("max", r.max, "bad") +
+    '<div class="row"><span class="k">range</span><b>' +
+      Number(r.range_pct).toFixed(2) + '%</b><span class="k">gap</span><b>' +
+      (gapMax - gapMin) + 's</b></div>';
 }
 
 function prep(canvas) {
