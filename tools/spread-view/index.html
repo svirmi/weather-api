@@ -18,13 +18,13 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 20px 24px 32px;
+    padding: 10px 14px 20px;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
-  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-  h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -0.2px; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.2px; }
   .toggle { display: flex; gap: 8px; }
   button {
     font: inherit;
@@ -44,12 +44,12 @@
   #status.ok .dot { background: var(--green); }
   #status.error .dot { background: var(--red); }
   #status.error { color: var(--red); }
-  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-height: 76px; }
-  .card .sym { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
-  .card .sym::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #475569; }
-  .card .val { font-size: 19px; margin-top: 6px; font-variant-numeric: tabular-nums; }
-  .card .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-height: 54px; }
+  .card .sym { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 5px; }
+  .card .sym::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #475569; }
+  .card .val { font-size: 16px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .card .sub { color: var(--muted); font-size: 11px; margin-top: 1px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; position: relative; }
   .ranges { display: flex; gap: 8px; margin-bottom: 12px; }
   .ranges button { padding: 4px 12px; font-size: 12px; }
@@ -62,14 +62,15 @@
     padding: 8px 10px; font-size: 12px; color: var(--text);
     white-space: pre; font-variant-numeric: tabular-nums; z-index: 5;
   }
-  .strip {
-    display: flex; gap: 18px; flex-wrap: wrap; align-items: center;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    padding: 10px 14px; margin-bottom: 12px; font-size: 12px; color: var(--muted);
+  .statusbar {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; margin-bottom: 8px; font-size: 11px; color: var(--muted);
   }
-  .strip b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .strip .ok { color: var(--green); }
-  .strip .bad { color: var(--red); }
+  .statusline { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; min-height: 15px; }
+  .statusline + .statusline { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+  .statusline b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .statusline .ok { color: var(--green); }
+  .statusline .bad { color: var(--red); }
   .foot { color: #64748b; font-size: 11px; margin-top: 10px; }
   @media (max-width: 800px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -87,9 +88,10 @@
 
 <div class="cards" id="cards"></div>
 
-<div class="strip" id="health">health: connecting…</div>
-<div class="strip" id="sessions">sessions: loading…</div>
-<div class="strip" id="extremes">extremes: loading…</div>
+<div class="statusbar">
+  <div class="statusline" id="health">health: connecting…</div>
+  <div class="statusline" id="extremes">extremes: loading…</div>
+</div>
 
 <div class="panel">
   <div class="ranges" id="ranges">
@@ -135,7 +137,6 @@ const state = {
   liveByPair: {},
   l1: {},
   health: null,
-  sessions: [],
   extremes: null,
   extremesError: null,
   cursors: {},
@@ -276,7 +277,7 @@ function renderCards() {
     el.className = "card";
     const symEl = document.createElement("div");
     symEl.className = "sym";
-    symEl.textContent = sym;
+    symEl.textContent = sym.replace(/USDT$/, "");
     const valEl = document.createElement("div");
     valEl.className = "val";
     valEl.textContent = value == null ? "no data" : Number(value).toFixed(4);
@@ -345,26 +346,6 @@ function renderHealth() {
     '<span>bid&lt;ask <b>' + ratio.toFixed(4) + '</b></span>' +
     '<span>max gap <b>' + gap + 's</b></span>' +
     '<span>partitions <b>' + r.future_partitions + '</b></span>';
-}
-
-async function loadSessions() {
-  const now = Math.floor(Date.now() / 1000);
-  try {
-    const r = await getJSON(API + "/api/v1/sessions?from=" + (now - 86400) + "&to=" + now + "&limit=5");
-    state.sessions = r.rows || [];
-  } catch (e) {
-    state.sessions = [];
-  }
-  renderSessions();
-}
-
-function renderSessions() {
-  const el = $("sessions");
-  const s = state.sessions[0];
-  if (!s) { el.textContent = "sessions: none in last 24h"; return; }
-  const fmt = (t) => new Date(Number(t) * 1000).toLocaleString();
-  el.innerHTML = '<span>session <b>' + s.kind + '</b></span>' +
-                 '<span>' + fmt(s.start) + ' → ' + fmt(s.end) + '</span>';
 }
 
 async function loadExtremes() {
@@ -636,10 +617,8 @@ window.addEventListener("resize", render);
 setRange("LIVE");
 pollL1();
 loadHealth();
-loadSessions();
 setInterval(pollL1, 2000);
 setInterval(loadHealth, 60000);   // /stats is rate-limited to 1 req/s
-setInterval(loadSessions, 300000);
 </script>
 </body>
 </html>
