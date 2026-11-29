@@ -163,9 +163,10 @@ the same server: `/api/v1/spread?pair=XAU-XAG&range=1d` and
 `/api/v1/spread/live?pair=XAU-XAG&after=<ts>`. Extremes (min/max ask/ask ratio
 with both ask prices, ask basis, earliest-`ts_sec` tie-break) are at
 `/api/v1/spread/extremes?pair=XAU-XAG&range=1d`; periods are the same chart
-presets. For signal consumers that need uncached values, use
-`/api/v1/spread/extremes/fresh?...`, which bypasses the 60 s cache and is
-limited to 2 req/s (burst 4); the cached dashboard endpoint uses the general
+presets. The dashboard now uses the uncached
+`/api/v1/spread/extremes/fresh?...` for its markers and per-pair cells so they
+never lag a new raw extreme; it is limited to 2 req/s (burst 4) and retries on
+429. The cached `/api/v1/spread/extremes?...` remains available on the general
 20 req/s limit. Open the page directly — it defaults to the deployed public
 URL, or override with `?api=<base-url>`.
 The same page is now a compact dashboard: two pair columns (numerator above

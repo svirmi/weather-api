@@ -189,9 +189,15 @@ function setStatus(kind, message) {
 }
 
 async function getJSON(url) {
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  return res.json();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.status === 429 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 600));
+      continue;
+    }
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
 }
 
 function liveURL(pair) {
@@ -401,7 +407,7 @@ async function loadExtremes() {
   const pairs = Object.keys(PAIRS);
   const results = await Promise.all(pairs.map(async (pid) => {
     try {
-      const url = API + "/api/v1/spread/extremes?pair=" + encodeURIComponent(pid) +
+      const url = API + "/api/v1/spread/extremes/fresh?pair=" + encodeURIComponent(pid) +
                   "&range=" + encodeURIComponent(range);
       const r = await getJSON(url);
       return { pid, data: (r.min && r.max) ? r : null, error: null };
