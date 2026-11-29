@@ -129,6 +129,23 @@ The binary defaults to the `run` subcommand, which now self-migrates, so no
 platform command override is needed. `DATABASE_URL` is accepted as an alias
 for `DB_DSN` if a platform injects that name instead.
 
+## Second service scaffold (`signal-engine`)
+
+`cmd/signalengine` plus `Dockerfile.signal` build a minimal distroless service
+on port 9093 with `/healthz`, `/metrics` and `/api/v1/info`. It does no
+analysis, touches no database, and writes nothing — its only purpose is to
+verify that Northflank builds and runs two services from this one repository.
+
+`northflank.json` defines it as a second `CombinedService` using
+`/Dockerfile.signal`; the collector still uses `/Dockerfile` and is unchanged.
+The scaffold port is public for the initial two-service test; make it private
+or authenticated before adding real signal data. Expected public URL pattern:
+`https://p01--signal-engine--<project-id>.code.run/healthz`.
+
+Because `autorun` and `disabledCI` are both false, apply the template manually,
+then build and deploy both services manually from the Northflank UI. Applying
+the template will also restart the collector and reset the T9 baseline.
+
 ## Live pilot (T9)
 
 ```
