@@ -2,7 +2,7 @@
 
 ## 0. Scope
 Poll Binance USDT-M futures L1 (best bid/ask + **quoted size at those levels**) at 1 Hz
-for XPTUSDT, XPDUSDT, XAUUSDT, XAGUSDT. Persist to PostgreSQL. Purge >45 days.
+for XAUUSDT, XAGUSDT, XPTUSDT, XPDUSDT, OPUSDT, AVAXUSDT. Persist to PostgreSQL. Purge >60 days.
 Whole stack in Docker, `docker compose up`. Go single binary.
 
 In scope: poll, persist, purge, verify, graceful shutdown.
@@ -157,7 +157,7 @@ Order: stop intake → drain in-flight → flush → close HTTP → close pool.
 | `FLUSH_INTERVAL_MS` | `2000` | |
 | `BUFFER_MAX_MINUTES` | `10` | |
 | `HTTP_TIMEOUT_MS` | `3000` | |
-| `RETENTION_DAYS` | `45` | |
+| `RETENTION_DAYS` | `60` | |
 | `PARTITION_AHEAD_DAYS` | `7` | |
 | `METRICS_ADDR` | `:9090` | |
 | `LOG_LEVEL` | `info` | |
@@ -211,7 +211,7 @@ services:
       db: { condition: service_healthy }
     environment:
       DB_DSN: postgres://collector:collector@db:5432/collector?sslmode=disable
-      SYMBOLS: XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT
+      SYMBOLS: XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT
     command: ["sh","-c","/collector migrate && /collector run"]
     ports: ["127.0.0.1:9090:9090"]
     restart: unless-stopped
@@ -236,7 +236,7 @@ services:
   collector:
     environment:
       BINANCE_BASE_URL: http://fake:8080
-      RETENTION_DAYS: "45"
+      RETENTION_DAYS: "60"
 ~~~
 
 ## 7. Testing — simplest path that covers every component

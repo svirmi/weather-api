@@ -14,7 +14,8 @@ the two pairs captured by the 1 Hz L1 pilot:
 
 - **Gold / Silver:** `XAUUSDT / XAGUSDT`
 - **Platinum / Palladium:** `XPTUSDT / XPDUSDT`
-- **Platinum / Copper:** `XPTUSDT / COPPERUSDT`
+- **Silver / Platinum:** `XAGUSDT / XPTUSDT`
+- **OP / AVAX:** `OPUSDT / AVAXUSDT`
 
 The pilot's deployed Go collector is the data owner, but this tool must not modify
 or endanger it. Data is served by a **new small read-only Go service** that is run
@@ -51,7 +52,7 @@ The stability rules that keep future development out of the collector are in
 | column | type | meaning |
 |---|---|---|
 | `ts_sec` | `timestamptz` | UTC second-truncated **cycle boundary**; PK with `symbol` |
-| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`, `COPPERUSDT` |
+| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`, `OPUSDT`, `AVAXUSDT` |
 | `exch_time` | `timestamptz` | exchange bookTicker transaction time; can be ~14–75 s stale for XPT |
 | `bid`, `bid_qty`, `ask`, `ask_qty` | `numeric(20,8)` | resting L1 top-of-book price and size |
 
@@ -101,7 +102,8 @@ response; the page breaks the line at gaps and **never interpolates**. The bucke
 |---|---|---|---|
 | `XAU-XAG` | `XAUUSDT` | `XAGUSDT` | Gold / Silver |
 | `XPT-XPD` | `XPTUSDT` | `XPDUSDT` | Platinum / Palladium |
-| `XPT-COPPER` | `XPTUSDT` | `COPPERUSDT` | Platinum / Copper |
+| `XAG-XPT` | `XAGUSDT` | `XPTUSDT` | Silver / Platinum |
+| `OP-AVAX` | `OPUSDT` | `AVAXUSDT` | OP / AVAX |
 
 The first symbol is always the numerator, matching the labels in the sketch.
 
@@ -197,7 +199,7 @@ oldest visible buckets are limited by pilot start, not by partition drops.
 
 Query parameters:
 
-- `pair` (required): `XAU-XAG`, `XPT-XPD`, or `XPT-COPPER`.
+- `pair` (required): `XAU-XAG`, `XPT-XPD`, `XAG-XPT`, or `OP-AVAX`.
 - `range` (required): one of `45d`, `7d`, `1d`, `8h`, `1h`.
 
 Response `200`:

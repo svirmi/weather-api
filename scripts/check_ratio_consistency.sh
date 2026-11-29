@@ -13,7 +13,8 @@ BASE, PAIR = sys.argv[1].rstrip("/"), sys.argv[2]
 LEGS = {
     "XAU-XAG": ("XAUUSDT", "XAGUSDT"),
     "XPT-XPD": ("XPTUSDT", "XPDUSDT"),
-    "XPT-COPPER": ("XPTUSDT", "COPPERUSDT"),
+    "XAG-XPT": ("XAGUSDT", "XPTUSDT"),
+    "OP-AVAX": ("OPUSDT", "AVAXUSDT"),
 }
 WINDOWS = {"1h": 3600, "8h": 8 * 3600, "1d": 86400, "7d": 7 * 86400, "45d": 45 * 86400}
 ORDER = ["1h", "8h", "1d", "7d", "45d"]

@@ -87,6 +87,9 @@ Two distinct metrics are exported:
 `retention --once` or the hourly partition manager drops partitions whose
 entire UTC day ends before `now - RETENTION_DAYS`, and creates
 `PARTITION_AHEAD_DAYS` future partitions. Today's partition is never dropped.
+Production uses `RETENTION_DAYS=60` (six symbols, ~31 M rows); monitor
+`pg_total_relation_size('book_l1')` against the addon's 6 GB cap and drop to 45
+if it approaches ~5 GB.
 
 ## Graceful shutdown
 
@@ -186,11 +189,12 @@ never lag a new raw extreme; it is limited to 2 req/s (burst 4) and retries on
 429. The cached `/api/v1/spread/extremes?...` remains available on the general
 20 req/s limit. Open the page directly — it defaults to the deployed public
 URL, or override with `?api=<base-url>`.
-The same page is now a compact dashboard: two pair columns (numerator above
-denominator, e.g. XAU over XAG) built from `/api/v1/rows`, each carrying its
-own true min/max extremes, range % and gap from `/api/v1/spread/extremes`; a
-third column holds the 1 h health strip from `/api/v1/stats` (refreshed every
-60 s to respect the rate limit). Chart markers use the active pair's extremes.
+The same page is now a compact dashboard: four pair columns (numerator above
+denominator: XAU/XAG, XPT/XPD, XAG/XPT, OP/AVAX) built from `/api/v1/rows`,
+each carrying its own true min/max extremes, range % and gap from
+`/api/v1/spread/extremes`; a fifth column holds the 1 h health strip from
+`/api/v1/stats` (refreshed every 60 s to respect the rate limit). Chart markers
+use the active pair's extremes.
 Session windows are no longer shown in the UI, though `/api/v1/sessions`
 remains available. The page is embedded in the collector binary and served at
 `/chart` on the same public endpoint, so there is no separate static host and

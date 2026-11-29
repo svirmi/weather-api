@@ -20,9 +20,10 @@ type Pair struct {
 // Pairs is the complete v1 surface. Adding a pair is additive; changing an
 // existing pair's legs is a coordinated breaking change.
 var Pairs = map[string]Pair{
-	"XAU-XAG":    {ID: "XAU-XAG", Num: "XAUUSDT", Den: "XAGUSDT"},
-	"XPT-XPD":    {ID: "XPT-XPD", Num: "XPTUSDT", Den: "XPDUSDT"},
-	"XPT-COPPER": {ID: "XPT-COPPER", Num: "XPTUSDT", Den: "COPPERUSDT"},
+	"XAU-XAG": {ID: "XAU-XAG", Num: "XAUUSDT", Den: "XAGUSDT"},
+	"XPT-XPD": {ID: "XPT-XPD", Num: "XPTUSDT", Den: "XPDUSDT"},
+	"XAG-XPT": {ID: "XAG-XPT", Num: "XAGUSDT", Den: "XPTUSDT"},
+	"OP-AVAX": {ID: "OP-AVAX", Num: "OPUSDT", Den: "AVAXUSDT"},
 }
 
 // ParsePair validates and resolves a pair identifier.

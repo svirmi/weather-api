@@ -53,7 +53,7 @@ func Load(requireDSN bool) (*Config, error) {
 	}
 
 	var errs []string
-	c.Symbols = splitSymbols(envOr("SYMBOLS", "XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT"))
+	c.Symbols = splitSymbols(envOr("SYMBOLS", "XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT"))
 
 	var err error
 	if c.PollInterval, err = envDurationMS("POLL_INTERVAL_MS", 1000); err != nil {
@@ -68,7 +68,7 @@ func Load(requireDSN bool) (*Config, error) {
 	if c.BufferMaxMinutes, err = envInt("BUFFER_MAX_MINUTES", 10); err != nil {
 		errs = append(errs, err.Error())
 	}
-	if c.RetentionDays, err = envInt("RETENTION_DAYS", 45); err != nil {
+	if c.RetentionDays, err = envInt("RETENTION_DAYS", 60); err != nil {
 		errs = append(errs, err.Error())
 	}
 	if c.PartitionAheadDays, err = envInt("PARTITION_AHEAD_DAYS", 7); err != nil {

@@ -21,14 +21,14 @@ Environment variables only. Defaults:
 
 | Var | Default |
 |---|---|
-| `SYMBOLS` | `XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT` |
+| `SYMBOLS` | `XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT` |
 | `POLL_INTERVAL_MS` | `1000` |
 | `BINANCE_BASE_URL` | `https://fapi.binance.com` |
 | `DB_DSN` | required |
 | `FLUSH_INTERVAL_MS` | `2000` |
 | `BUFFER_MAX_MINUTES` | `10` |
 | `HTTP_TIMEOUT_MS` | `3000` |
-| `RETENTION_DAYS` | `45` |
+| `RETENTION_DAYS` | `60` |
 | `PARTITION_AHEAD_DAYS` | `7` |
 | `METRICS_ADDR` | `:9090` |
 | `LOG_LEVEL` | `info` |

@@ -20,7 +20,7 @@ services:
         condition: service_healthy
     environment:
       DB_DSN: postgres://collector:collector@db:5432/collector?sslmode=disable
-      SYMBOLS: XPTUSDT,XPDUSDT,XAUUSDT,XAGUSDT,COPPERUSDT
+      SYMBOLS: XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT
     command: ["bootstrap"]
     ports:
       - "9090:9090"
