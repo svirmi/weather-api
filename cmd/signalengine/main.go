@@ -1,6 +1,5 @@
-// Command signalengine is a minimal second service scaffold. It intentionally
-// does no analysis yet: its purpose is to verify that Northflank can build and
-// run two services from the same repository before real work is added.
+// Command signalengine emits read-only pair signals from collected L1 data.
+// It never writes to the database and does not place orders.
 package main
 
 import (
@@ -14,28 +13,43 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	pairsignal "metals-collector/internal/signal"
 )
 
 const (
 	defaultAddr     = ":9093"
 	shutdownTimeout = 5 * time.Second
 	serviceName     = "signal-engine"
-	version         = "0.1.0-scaffold"
+	version         = "0.2.0-signals"
+	historyDays     = 35 // >= 2 * max lookback (90 4H bars = 15 days)
+	cacheTTL        = 60 * time.Second
 )
 
 type config struct {
 	Addr string
+	DSN  string
 }
 
 func loadConfig() (config, error) {
+	dsn := os.Getenv("DB_DSN")
+	if dsn == "" {
+		dsn = os.Getenv("DATABASE_URL")
+	}
+	if dsn == "" {
+		return config{}, errors.New("DB_DSN (or DATABASE_URL) is required")
+	}
 	addr := os.Getenv("SIGNAL_ADDR")
 	if addr == "" {
 		addr = defaultAddr
 	}
-	return config{Addr: addr}, nil
+	return config{Addr: addr, DSN: dsn}, nil
 }
 
 func newLogger() *slog.Logger {
@@ -48,7 +62,60 @@ type info struct {
 	Purpose string `json:"purpose"`
 }
 
-func newHandler(requests *atomic.Int64) http.Handler {
+type engine struct {
+	pool        *pgxpool.Pool
+	mu          sync.Mutex
+	cached      pairsignal.Response
+	cachedAt    time.Time
+	lastQueryMS atomic.Int64
+}
+
+func newEngine(pool *pgxpool.Pool) *engine { return &engine{pool: pool} }
+
+func (e *engine) snapshot(ctx context.Context) (pairsignal.Response, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.cachedAt.IsZero() && time.Since(e.cachedAt) < cacheTTL {
+		return e.cached, nil
+	}
+	start := time.Now()
+	defer func() { e.lastQueryMS.Store(time.Since(start).Milliseconds()) }()
+	bars, err := pairsignal.FetchBars(ctx, e.pool, allSymbols(), time.Now().UTC().AddDate(0, 0, -historyDays))
+	if err != nil {
+		return pairsignal.Response{}, err
+	}
+	resp := pairsignal.Response{
+		AsOf:    time.Now().UTC().Unix(),
+		Symbols: allSymbols(),
+		Signals: pairsignal.All(bars),
+	}
+	e.cached, e.cachedAt = resp, time.Now()
+	return resp, nil
+}
+
+func allSymbols() []string {
+	out := make([]string, 0)
+	for _, c := range pairsignal.Configs {
+		out = append(out, c.Num, c.Den)
+	}
+	seen := make(map[string]bool, len(out))
+	unique := out[:0]
+	for _, s := range out {
+		if !seen[s] {
+			seen[s] = true
+			unique = append(unique, s)
+		}
+	}
+	return unique
+}
+
+type httpState struct {
+	requests    atomic.Int64
+	errors      atomic.Int64
+	lastQueryMS *atomic.Int64
+}
+
+func newHandler(eng *engine, st *httpState) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -56,22 +123,37 @@ func newHandler(requests *atomic.Int64) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("/api/v1/info", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(info{
-			Service: serviceName,
-			Version: version,
-			Purpose: "scaffold for two-service Northflank test; no analysis yet",
-		})
+		writeJSON(w, http.StatusOK, info{Service: serviceName, Version: version,
+			Purpose: "read-only pair signals for the four collected pairs"})
+	})
+	mux.HandleFunc("/api/v1/signals", func(w http.ResponseWriter, r *http.Request) {
+		resp, err := eng.snapshot(r.Context())
+		if err != nil {
+			st.errors.Add(1)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		fmt.Fprintln(w, "# TYPE signalengine_requests_total counter")
-		fmt.Fprintf(w, "signalengine_requests_total %d\n", requests.Load())
+		fmt.Fprintf(w, "signalengine_requests_total %d\n", st.requests.Load())
+		fmt.Fprintln(w, "# TYPE signalengine_errors_total counter")
+		fmt.Fprintf(w, "signalengine_errors_total %d\n", st.errors.Load())
+		fmt.Fprintln(w, "# TYPE signalengine_last_query_ms gauge")
+		fmt.Fprintf(w, "signalengine_last_query_ms %d\n", st.lastQueryMS.Load())
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
+		st.requests.Add(1)
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func healthcheckCommand() error {
@@ -106,16 +188,34 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var requests atomic.Int64
-	srv := &http.Server{Addr: cfg.Addr, Handler: newHandler(&requests), ReadHeaderTimeout: 2 * time.Second}
+	poolCfg, err := pgxpool.ParseConfig(cfg.DSN)
+	if err != nil {
+		return fmt.Errorf("parse DSN: %w", err)
+	}
+	poolCfg.MaxConns = 2
+	poolCfg.MinConns = 0
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return fmt.Errorf("connect pool: %w", err)
+	}
+	defer pool.Close()
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelPing()
+	if err := pool.Ping(pingCtx); err != nil {
+		return fmt.Errorf("ping database: %w", err)
+	}
+
+	st := &httpState{lastQueryMS: &atomic.Int64{}}
+	eng := newEngine(pool)
+	srv := &http.Server{Addr: cfg.Addr, Handler: newHandler(eng, st), ReadHeaderTimeout: 2 * time.Second}
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	log.Info("signal engine listening", "addr", cfg.Addr, "version", version)
+	log.Info("signal engine listening", "addr", cfg.Addr, "version", version, "pairs", len(pairsignal.Configs))
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("signal engine server failed", "err", err)
+			log.Error("server failed", "err", err)
 		}
 	}()
 

@@ -10,19 +10,29 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
+	t.Setenv("DB_DSN", "postgres://user@example/db")
 	t.Setenv("SIGNAL_ADDR", "")
 	cfg, err := loadConfig()
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
 	}
-	if cfg.Addr != defaultAddr {
-		t.Errorf("Addr = %q, want %q", cfg.Addr, defaultAddr)
+	if cfg.Addr != defaultAddr || cfg.DSN == "" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestLoadConfigRequiresDSN(t *testing.T) {
+	t.Setenv("DB_DSN", "")
+	t.Setenv("DATABASE_URL", "")
+	if _, err := loadConfig(); err == nil {
+		t.Error("accepted missing DSN")
 	}
 }
 
 func TestScaffoldEndpoints(t *testing.T) {
-	var requests atomic.Int64
-	h := newHandler(&requests)
+	var last atomic.Int64
+	st := &httpState{lastQueryMS: &last}
+	h := newHandler(newEngine(nil), st)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))

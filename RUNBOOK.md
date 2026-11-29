@@ -134,10 +134,13 @@ for `DB_DSN` if a platform injects that name instead.
 
 ## Second service scaffold (`signal-engine`)
 
-`cmd/signalengine` plus `Dockerfile.signal` build a minimal distroless service
-on port 9093 with `/healthz`, `/metrics` and `/api/v1/info`. It does no
-analysis, touches no database, and writes nothing — its only purpose is to
-verify that Northflank builds and runs two services from this one repository.
+`cmd/signalengine` plus `Dockerfile.signal` build a distroless service on port
+9093 with `/healthz`, `/metrics`, `/api/v1/info` and `/api/v1/signals`. It reads
+`book_l1` with a read-only 2-connection pool, resamples to 4H ask closes, and
+emits the current state for all four collected pairs (XPT/XPD, XAU/XAG,
+XAG/XPT, OP/AVAX) using the validated strategy. It writes nothing and places no
+orders. Signals are cached 60 s; the service initially verifies that Northflank
+builds and runs two services from this repository.
 
 `northflank.json` defines it as a second `CombinedService` using
 `/Dockerfile.signal`; the collector still uses `/Dockerfile` and is unchanged.
@@ -199,6 +202,13 @@ Session windows are no longer shown in the UI, though `/api/v1/sessions`
 remains available. The page is embedded in the collector binary and served at
 `/chart` on the same public endpoint, so there is no separate static host and
 no need for the `?api=` override there.
+
+`/api/v1/signals` returns `as_of`, the six collected symbols, and one signal per
+pair with `state` (`FLAT`, `LONG_A_SHORT_B`, `SHORT_A_LONG_B`), `position`, latest
+4H-bar UTC `ts`, `z`, `hedge_beta`, both ask prices, thresholds, and a reason
+when flat. Per-pair lookbacks/entries are fixed from the walk-forward screen:
+30/2.2, 60/2.0, 90/2.2 and 90/2.4 (4H bars). With less than two full lookback
+windows, the state is `FLAT` with reason `insufficient data`.
 
 API-specific counters are mirrored into `/metrics` and are also exposed at
 `/api/v1/rawproxy-metrics` and `/api/v1/spread-metrics` (including
