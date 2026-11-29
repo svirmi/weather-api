@@ -94,6 +94,89 @@ def fetch_mexc_4h_klines(
     return df
 
 
+def z_diagnostics(aligned: pd.DataFrame, lookback: int) -> dict:
+    """Distribution and mean-reversion diagnostics for the z-score series."""
+    z = aligned["z_score"].replace([np.inf, -np.inf], np.nan).dropna()
+    fwd = aligned["spread"].shift(-1) - aligned["spread"]
+    out = {
+        "lookback": int(lookback),
+        "finite_z_bars": int(len(z)),
+        "z_mean": round(float(z.mean()), 4),
+        "z_median": round(float(z.median()), 4),
+        "z_std": round(float(z.std()), 4),
+        "z_skew": round(float(z.skew()), 4),
+        "z_kurtosis": round(float(z.kurtosis()), 4),
+        "autocorr_lag1": round(float(z.autocorr(1)), 4),
+        "autocorr_lag6": round(float(z.autocorr(6)), 4),
+        "autocorr_lag18": round(float(z.autocorr(18)), 4),
+    }
+    for threshold in (1.5, 2.0, 2.5, 3.0, 3.5):
+        out[f"gt_{threshold}"] = int((z > threshold).sum())
+        out[f"lt_-{threshold}"] = int((z < -threshold).sum())
+    for label, mask in (("z_ge_2", z >= 2), ("z_le_-2", z <= -2), ("z_abs_lt_0.5", z.abs() < 0.5)):
+        m = mask & fwd.notna()
+        out[f"next_change_{label}"] = round(float(fwd[m].mean()), 6) if m.any() else 0.0
+    return out
+
+
+def write_report(path: str, rows: list[tuple[int, dict, dict]], days: int, symbols: tuple[str, str]) -> None:
+    """Write a Markdown report with backtest results and z-score diagnostics."""
+    lines = [
+        "# Pair backtest report",
+        "",
+        f"Symbols: `{symbols[0]}` / `{symbols[1]}` (MEXC contract 4H klines), "
+        f"window: {days} days.",
+        "",
+        "Spread model: rolling OLS residual of `log(A)` on `log(B)`; z-score of "
+        "that residual. Positions are lagged one bar. Entries require the "
+        "z-score to cross back toward zero from beyond the threshold. PnL "
+        "includes per-leg fees and slippage, but **not** perpetual funding.",
+        "",
+        "## Results",
+        "",
+        "| Lookback | Bars | Trades | Gross PnL | Costs | Net PnL | Max DD | Mean beta |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for lookback, summary, _ in rows:
+        lines.append(
+            f"| {lookback} | {summary['bars_tested']} | {summary['completed_trades_est']} | "
+            f"{summary['gross_pnl_usdt']:.2f} | {summary['costs_usdt']:.2f} | "
+            f"{summary['total_pnl_usdt']:.2f} | {summary['max_drawdown_usdt']:.2f} | "
+            f"{summary['mean_hedge_beta']:.3f} |"
+        )
+    lines += ["", "## Z-score diagnostics", ""]
+    keys = [
+        ("finite_z_bars", "finite z bars"),
+        ("z_mean", "mean z"),
+        ("z_median", "median z"),
+        ("z_std", "std z"),
+        ("gt_2.0", "z > 2 bars"),
+        ("lt_-2.0", "z < -2 bars"),
+        ("gt_3.5", "z > 3.5 bars"),
+        ("autocorr_lag1", "autocorr lag 1"),
+        ("autocorr_lag6", "autocorr lag 6 (1d)"),
+        ("autocorr_lag18", "autocorr lag 18 (3d)"),
+        ("next_change_z_ge_2", "next change (z>=2)"),
+        ("next_change_z_le_-2", "next change (z<=-2)"),
+    ]
+    header = "| Metric | " + " | ".join(str(r[0]) for r in rows) + " |"
+    lines += [header, "|---|" + "---:|" * len(rows)]
+    for key, label in keys:
+        vals = [str(r[2].get(key, "")) for r in rows]
+        lines.append(f"| {label} | " + " | ".join(vals) + " |")
+    lines += [
+        "",
+        "## Caveats",
+        "",
+        "- Results are from one in-sample window; parameters were inspected on the same data.",
+        "- Funding, borrow costs and live execution slippage are not modeled.",
+        "- MEXC 4H klines are not the 1 Hz L1 feed collected by this project.",
+        "- A non-zero mean z indicates trend/drift; the rolling hedge ratio reduces but does not eliminate it.",
+    ]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def backtest_zscore_mean_reversion(
     df_a: pd.DataFrame,
     df_b: pd.DataFrame,
@@ -102,104 +185,107 @@ def backtest_zscore_mean_reversion(
     exit_z: float = 0.0,
     stop_z: float = 3.5,
     notional_per_leg: float = 1000.0,
+    require_reversion: bool = True,
+    fee_bps_per_leg: float = 2.0,
+    slippage_bps_per_leg: float = 2.0,
 ) -> tuple[pd.DataFrame, dict]:
     """
-    Backtest spread mean reversion on log(close_a / close_b).
-    Position state:
-      +1 -> Long A / Short B (spread is unusually low / negative Z)
-      -1 -> Short A / Long B (spread is unusually high / positive Z)
-       0 -> Flat
+    Mean-reversion backtest on the rolling OLS residual of log(A) on log(B).
+    Position +1 means long A / short B (residual unusually low); -1 means
+    short A / long B (residual unusually high). Positions are lagged one bar.
     """
-    aligned = pd.DataFrame(
-        {
-            "close_a": df_a["close"],
-            "close_b": df_b["close"],
-        }
-    ).dropna()
-
+    aligned = pd.DataFrame({"close_a": df_a["close"], "close_b": df_b["close"]}).dropna()
     aligned["ret_a"] = aligned["close_a"].pct_change().fillna(0.0)
     aligned["ret_b"] = aligned["close_b"].pct_change().fillna(0.0)
 
-    # Log ratio spread and rolling Z-score
-    aligned["spread"] = np.log(aligned["close_a"] / aligned["close_b"])
-    aligned["mean"] = aligned["spread"].rolling(lookback).mean()
-    aligned["std"] = aligned["spread"].rolling(lookback).std()
-    aligned["z_score"] = (aligned["spread"] - aligned["mean"]) / aligned["std"]
+    log_a, log_b = np.log(aligned["close_a"]), np.log(aligned["close_b"])
+    cov = log_a.rolling(lookback).cov(log_b)
+    var_b = log_b.rolling(lookback).var().replace(0, np.nan)
+    beta = (cov / var_b).replace([np.inf, -np.inf], np.nan).fillna(1.0).clip(0.05, 20.0)
+    alpha = log_a.rolling(lookback).mean() - beta * log_b.rolling(lookback).mean()
+    residual = log_a - (alpha + beta * log_b)
+    mean = residual.rolling(lookback).mean()
+    std = residual.rolling(lookback).std().replace(0, np.nan)
+    aligned["hedge_beta"] = beta
+    aligned["spread"] = residual
+    aligned["mean"] = mean
+    aligned["std"] = std
+    aligned["z_score"] = (residual - mean) / std
 
-    # Optional volatility scaling using rolling return std
-    vol_a = aligned["ret_a"].rolling(lookback).std()
-    vol_b = aligned["ret_b"].rolling(lookback).std()
-    vol_ratio = (vol_a / vol_b).replace([np.inf, -np.inf], np.nan).fillna(1.0).clip(0.25, 4.0)
-
+    z_vals = aligned["z_score"].to_numpy()
     positions = np.zeros(len(aligned), dtype=int)
     pos = 0
-    z_vals = aligned["z_score"].to_numpy()
-
-    for i in range(len(aligned)):
-        z = z_vals[i]
+    prev_z = np.nan
+    for i, z in enumerate(z_vals):
         if not np.isfinite(z):
             positions[i] = 0
+            prev_z = z
             continue
-
+        crossing_back = np.isfinite(prev_z)
         if pos == 0:
-            if z >= entry_z:
-                pos = -1  # Short A, Long B
-            elif z <= -entry_z:
-                pos = 1   # Long A, Short B
+            if z >= entry_z and (not require_reversion or (crossing_back and z < prev_z)):
+                pos = -1
+            elif z <= -entry_z and (not require_reversion or (crossing_back and z > prev_z)):
+                pos = 1
         elif pos == -1:
             if z <= exit_z or z >= stop_z:
                 pos = 0
         elif pos == 1:
             if z >= -exit_z or z <= -stop_z:
                 pos = 0
-
         positions[i] = pos
+        prev_z = z
 
     aligned["position"] = positions
-    # Use prior bar's position to avoid lookahead bias on current bar return
     prev_pos = pd.Series(positions, index=aligned.index).shift(1).fillna(0.0)
-
-    # Volatility-scaled notional: B's size is adjusted by vol_a/vol_b so each
-    # leg carries roughly equal risk. This is risk-neutral, not dollar-neutral.
-    leg_a_notional = notional_per_leg
-    leg_b_notional = notional_per_leg * vol_ratio.shift(1).fillna(1.0)
-
-    aligned["pnl"] = prev_pos * (
-        leg_a_notional * aligned["ret_a"] - leg_b_notional * aligned["ret_b"]
-    )
+    beta_lag = beta.shift(1).fillna(1.0).clip(0.05, 20.0)
+    leg_b_notional = notional_per_leg * beta_lag
+    gross = prev_pos * (notional_per_leg * aligned["ret_a"] - leg_b_notional * aligned["ret_b"])
+    turnover = prev_pos.diff().abs().fillna(0.0)
+    cost_rate = (fee_bps_per_leg + slippage_bps_per_leg) / 10000.0
+    costs = turnover * cost_rate * (notional_per_leg + leg_b_notional)
+    aligned["gross_pnl"] = gross
+    aligned["costs"] = costs
+    aligned["pnl"] = gross - costs
     aligned["cum_pnl"] = aligned["pnl"].cumsum()
     aligned["drawdown"] = aligned["cum_pnl"] - aligned["cum_pnl"].cummax()
 
-    trades = (prev_pos.diff().abs() > 0).sum() // 2
-    total_pnl = float(aligned["cum_pnl"].iloc[-1])
-    max_dd = float(aligned["drawdown"].min())
-
+    trades = int((turnover > 0).sum() // 2)
     summary = {
         "bars_tested": int(len(aligned)),
-        "completed_trades_est": int(trades),
-        "total_pnl_usdt": round(total_pnl, 2),
-        "max_drawdown_usdt": round(max_dd, 2),
+        "completed_trades_est": trades,
+        "gross_pnl_usdt": round(float(gross.sum()), 2),
+        "costs_usdt": round(float(costs.sum()), 2),
+        "total_pnl_usdt": round(float(aligned["cum_pnl"].iloc[-1]), 2),
+        "max_drawdown_usdt": round(float(aligned["drawdown"].min()), 2),
+        "mean_hedge_beta": round(float(beta.mean()), 3),
     }
     return aligned, summary
 
 
 if __name__ == "__main__":
+    import os
+
     # Verified against https://contract.mexc.com/api/v1/contract/detail
     SYMBOL_A = "XAU_USDT"
     SYMBOL_B = "SILVER_USDT"
+    DAYS = 180
+    LOOKBACKS = (30, 60, 120)
 
-    df_gold = fetch_mexc_4h_klines(SYMBOL_A, days_back=180)
-    df_silver = fetch_mexc_4h_klines(SYMBOL_B, days_back=180)
+    df_a = fetch_mexc_4h_klines(SYMBOL_A, days_back=DAYS)
+    df_b = fetch_mexc_4h_klines(SYMBOL_B, days_back=DAYS)
 
-    results, stats = backtest_zscore_mean_reversion(
-        df_gold,
-        df_silver,
-        lookback=120,     # ~20 days of 4H bars
-        entry_z=2.0,
-        exit_z=0.0,
-        stop_z=3.5,
-        notional_per_leg=1000.0,
-    )
+    rows = []
+    for lookback in LOOKBACKS:
+        results, stats = backtest_zscore_mean_reversion(
+            df_a, df_b, lookback=lookback, entry_z=2.0, exit_z=0.0,
+            stop_z=3.5, notional_per_leg=1000.0,
+            require_reversion=True, fee_bps_per_leg=2.0, slippage_bps_per_leg=2.0,
+        )
+        diag = z_diagnostics(results, lookback)
+        rows.append((lookback, stats, diag))
+        print(f"lookback={lookback}", stats)
 
-    print("Backtest Summary:", stats)
-    print(results[["close_a", "close_b", "z_score", "position", "cum_pnl"]].tail(10))
+    report_path = os.path.join(os.path.dirname(__file__), "REPORT.md")
+    write_report(report_path, rows, DAYS, (SYMBOL_A, SYMBOL_B))
+    print("Report written to", report_path)

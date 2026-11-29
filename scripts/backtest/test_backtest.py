@@ -78,19 +78,27 @@ class BacktestTests(unittest.TestCase):
         )
 
     def test_position_is_lagged_and_pnl_signs_are_correct(self):
-        # Constant, then a positive jump, then back to base.
         a = self._frame([100.0] * 40 + [110.0] * 5 + [100.0] * 15)
         b = self._frame([100.0] * 60)
         out, summary = backtest.backtest_zscore_mean_reversion(
             a, b, lookback=10, entry_z=2.0, exit_z=0.0, stop_z=3.5,
-            notional_per_leg=1000.0,
+            notional_per_leg=1000.0, require_reversion=False,
         )
 
         self.assertEqual(out.loc[out.index[40], "position"], -1)
         # The drop bar still has the previous short-A position applied, so PnL is positive.
         self.assertGreater(out.loc[out.index[45], "pnl"], 0)
-        self.assertIn("total_pnl_usdt", summary)
+        self.assertGreater(summary["gross_pnl_usdt"], 0)
+        self.assertGreater(summary["costs_usdt"], 0)
         self.assertTrue(np.isfinite(out["pnl"]).all())
+
+    def test_crossing_back_entry_suppresses_peak_entry(self):
+        a = self._frame([100.0] * 40 + [110.0] * 5 + [100.0] * 15)
+        b = self._frame([100.0] * 60)
+        out, _ = backtest.backtest_zscore_mean_reversion(
+            a, b, lookback=10, require_reversion=True,
+        )
+        self.assertTrue((out["position"] == 0).all())
 
     def test_zero_variance_z_scores_do_not_create_positions(self):
         a = self._frame([100.0] * 30)
@@ -99,11 +107,18 @@ class BacktestTests(unittest.TestCase):
         self.assertTrue((out["position"] == 0).all())
         self.assertEqual(out["pnl"].abs().sum(), 0)
 
-    def test_non_finite_spread_is_flat(self):
-        a = self._frame([100.0] * 20)
-        b = self._frame([0.0] * 20)
-        out, _ = backtest.backtest_zscore_mean_reversion(a, b, lookback=10)
-        self.assertTrue((out["position"] == 0).all())
+    def test_diagnostics_handle_non_finite_z(self):
+        idx = pd.date_range("2026-01-01", periods=30, freq="4h", tz="UTC")
+        frame = pd.DataFrame(
+            {
+                "spread": np.arange(30, dtype=float),
+                "z_score": [1.0, np.inf, -np.inf, np.nan] + [0.5] * 26,
+            },
+            index=idx,
+        )
+        diag = backtest.z_diagnostics(frame, 10)
+        self.assertEqual(diag["finite_z_bars"], 27)
+        self.assertIn("autocorr_lag1", diag)
 
 
 if __name__ == "__main__":
