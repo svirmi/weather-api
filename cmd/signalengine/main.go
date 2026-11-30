@@ -80,11 +80,32 @@ func (e *engine) load(ctx context.Context) (pairsignal.Response, map[string][]pa
 		return e.cached, e.cachedBars, nil
 	}
 	start := time.Now()
-	defer func() { e.lastQueryMS.Store(time.Since(start).Milliseconds()) }()
-	bars, err := pairsignal.FetchBars(ctx, e.pool, allSymbols(), time.Now().UTC().AddDate(0, 0, -historyDays))
-	if err != nil {
-		return pairsignal.Response{}, nil, err
+	now := time.Now().UTC()
+	if e.cachedAt.IsZero() || len(e.cachedBars) == 0 {
+		bars, err := pairsignal.FetchBars(ctx, e.pool, allSymbols(), now.AddDate(0, 0, -historyDays))
+		if err != nil {
+			// Cold start with no cache: nothing stale to serve.
+			return pairsignal.Response{}, nil, err
+		}
+		e.lastQueryMS.Store(time.Since(start).Milliseconds())
+		resp := pairsignal.Response{
+			AsOf:    now.Unix(),
+			Symbols: allSymbols(),
+			Signals: pairsignal.All(bars),
+		}
+		e.cached, e.cachedBars, e.cachedAt = resp, bars, time.Now()
+		return resp, bars, nil
 	}
+	// Incremental refresh: re-scan only the overlap window plus new rows.
+	// On failure the previous snapshot is served stale (logged by the caller
+	// via the error counter) instead of failing every request behind the lock.
+	from := e.cachedAt.Add(-pairsignal.IncrementalOverlap)
+	delta, err := pairsignal.FetchBarsWindow(ctx, e.pool, allSymbols(), from, now)
+	if err != nil {
+		return e.cached, e.cachedBars, errStale{err: err}
+	}
+	e.lastQueryMS.Store(time.Since(start).Milliseconds())
+	bars := pairsignal.MergeBars(e.cachedBars, delta, now.AddDate(0, 0, -historyDays))
 	resp := pairsignal.Response{
 		AsOf:    time.Now().UTC().Unix(),
 		Symbols: allSymbols(),
@@ -97,6 +118,19 @@ func (e *engine) load(ctx context.Context) (pairsignal.Response, map[string][]pa
 func (e *engine) snapshot(ctx context.Context) (pairsignal.Response, error) {
 	resp, _, err := e.load(ctx)
 	return resp, err
+}
+
+// errStale wraps a refresh failure when a previous snapshot exists. Callers
+// serve the stale snapshot with HTTP 200 and count the incident instead of
+// failing every request behind the lock.
+type errStale struct{ err error }
+
+func (e errStale) Error() string { return "serving stale snapshot: " + e.err.Error() }
+func (e errStale) Unwrap() error { return e.err }
+
+func isStale(err error) bool {
+	var s errStale
+	return errors.As(err, &s)
 }
 
 func allSymbols() []string {
@@ -136,6 +170,10 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 		resp, err := eng.snapshot(r.Context())
 		if err != nil {
 			st.errors.Add(1)
+			if isStale(err) {
+				writeJSON(w, http.StatusOK, resp)
+				return
+			}
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -145,8 +183,11 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 		_, bars, err := eng.load(r.Context())
 		if err != nil {
 			st.errors.Add(1)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+			if !isStale(err) {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			// Fall through with stale bars.
 		}
 		all := pairsignal.DiagnoseAll(bars)
 		requested := r.URL.Query().Get("pair")

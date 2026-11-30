@@ -26,21 +26,46 @@ class Engine:
         self.last_query_ms = 0.0
 
     def load(self):
+        from datetime import datetime, timedelta, timezone
+
         with self.lock:
             now = time.time()
             if self.cached is not None and now - self.cached_at < CACHE_TTL:
                 return self.cached
             start = time.time()
-            bars = store.fetch_bars(self.dsn, HISTORY_DAYS)
+            now_dt = datetime.now(timezone.utc)
+            try:
+                if self.cached is None:
+                    bars = store.fetch_bars(self.dsn, HISTORY_DAYS)
+                else:
+                    since = datetime.fromtimestamp(self.cached_at, timezone.utc) - store.INCREMENTAL_OVERLAP
+                    delta = store.fetch_bars_window(self.dsn, since, now_dt)
+                    bars = store.merge_bars(
+                        self.cached["bars"], delta,
+                        now_dt - timedelta(days=HISTORY_DAYS),
+                    )
+            except Exception:
+                # Serve the previous snapshot stale instead of failing
+                # every request behind the lock.
+                if self.cached is not None:
+                    raise _Stale(self.cached)
+                raise
             signals = [calculate_signal(bars.get(c["num"]), bars.get(c["den"]), c) for c in PAIRS]
             diagnostics = [diagnose_pair(bars.get(c["num"]), bars.get(c["den"]), c) for c in PAIRS]
             self.cached = {
                 "signals": {"as_of": int(time.time()), "symbols": store.all_symbols(), "signals": signals},
                 "diagnostics": {"as_of": int(time.time()), "pairs": diagnostics},
+                "bars": bars,
             }
             self.cached_at = time.time()
             self.last_query_ms = (time.time() - start) * 1000
             return self.cached
+
+
+class _Stale(Exception):
+    def __init__(self, cached):
+        super().__init__("serving stale snapshot")
+        self.cached = cached
 
 
 class Metrics:
@@ -103,9 +128,15 @@ def make_handler(engine, metrics):
                         "purpose": "read-only pair signals for the four collected pairs",
                     })
                 elif path == "/api/v1/signals":
-                    self.send_json(200, engine.load()["signals"])
+                    try:
+                        self.send_json(200, engine.load()["signals"])
+                    except _Stale as s:
+                        self.send_json(200, s.cached["signals"])
                 elif path == "/api/v1/cointegration":
-                    data = engine.load()["diagnostics"]
+                    try:
+                        data = engine.load()["diagnostics"]
+                    except _Stale as s:
+                        data = s.cached["diagnostics"]
                     requested = parse_qs(parsed.query).get("pair", [None])[0]
                     if requested:
                         pairs = [p for p in data["pairs"] if p["pair"] == requested]

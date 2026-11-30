@@ -146,6 +146,10 @@ on port 9093 with `/healthz`, `/metrics`, `/api/v1/info`, `/api/v1/signals` and
 resamples to 4H ask closes, and emits the current state for all four collected
 pairs (XPT/XPD, XAU/XAG, XAG/XPT, OP/AVAX) using the shared Python strategy. It
 writes nothing and places no orders. Signals and diagnostics are cached 60 s.
+Bar fetches are incremental: a full 35-day scan runs once on cold start, then
+each refresh re-scans only the 8-hour overlap window plus new rows and merges
+by bucket (≈86k rows vs ≈18M). On refresh failure the previous snapshot is
+served stale and counted, instead of failing every request.
 `Dockerfile.signal` is a **drop-in replacement**: the Northflank path stays
 `/Dockerfile.signal`; the old Go implementation in `cmd/signalengine` and
 `internal/signal` is retained only as rollback.
