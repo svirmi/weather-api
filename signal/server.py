@@ -12,7 +12,7 @@ from . import store
 from .strategy import PAIRS, calculate_signal, diagnose_pair
 
 SERVICE = "signal-engine"
-VERSION = "0.3.1-python"
+VERSION = "0.4.0-python"
 GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 CACHE_TTL = 60.0
 HISTORY_DAYS = 35

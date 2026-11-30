@@ -54,7 +54,7 @@ def main(pairs):
         for lb, entry in itertools.product((30, 60, 120), (2.0, 2.4)):
             _, s = backtest.backtest_zscore_mean_reversion(
                 da, db, lookback=lb, entry_z=entry, exit_z=0.0, stop_z=3.5,
-                notional_per_leg=1000.0, require_reversion=True,
+                notional_per_leg=50.0, require_reversion=True,
                 fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0,
             )
             cand = (s["total_pnl_usdt"], lb, entry, s["max_drawdown_usdt"])

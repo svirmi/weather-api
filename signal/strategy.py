@@ -17,6 +17,9 @@ PAIRS = [
     {"id": "OP-AVAX", "num": "OPUSDT", "den": "AVAXUSDT", "lookback": 90, "entry_z": 2.4, "exit_z": 0.0, "stop_z": 3.5},
 ]
 
+# Standard per-trade size in USDT. Leg B is scaled by the hedge beta.
+DEFAULT_NOTIONAL = 50.0
+
 ADF_5PCT = -2.86
 
 
@@ -89,6 +92,7 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
     out = {
         "pair": cfg["id"], "state": "FLAT", "position": 0, "ts": 0,
         "z": 0.0, "hedge_beta": 0.0, "ask_a": 0.0, "ask_b": 0.0,
+        "notional_a": DEFAULT_NOTIONAL, "notional_b": 0.0,
         "entry_z": cfg["entry_z"], "exit_z": cfg["exit_z"], "stop_z": cfg["stop_z"],
         "reason": "insufficient data",
     }
@@ -101,12 +105,15 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
     positions = replay_positions(stats["z"], cfg["entry_z"], cfg["exit_z"], cfg["stop_z"])
     last = stats.iloc[-1]
     pos = int(positions.iloc[-1])
+    beta = float(last["beta"])
     out.update({
         "ts": int(stats.index[-1]),
         "z": float(last["z"]) if np.isfinite(last["z"]) else 0.0,
-        "hedge_beta": float(last["beta"]),
+        "hedge_beta": beta,
         "ask_a": float(aligned["a"].iloc[-1]),
         "ask_b": float(aligned["b"].iloc[-1]),
+        "notional_a": DEFAULT_NOTIONAL,
+        "notional_b": DEFAULT_NOTIONAL * beta,
         "position": pos,
         "state": {1: "LONG_A_SHORT_B", -1: "SHORT_A_LONG_B", 0: "FLAT"}[pos],
         "reason": "" if pos else "no active signal",

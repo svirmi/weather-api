@@ -40,12 +40,12 @@ def run():
         for lb in (60, 120):
             out, summary = backtest.backtest_zscore_mean_reversion(
                 data[a], data[b], lookback=lb, entry_z=2.0, exit_z=0.0,
-                stop_z=3.5, notional_per_leg=1000.0, require_reversion=True,
+                stop_z=3.5, notional_per_leg=50.0, require_reversion=True,
                 fee_bps_per_leg=0.0, slippage_bps_per_leg=0.0,
             )
             with_slip = backtest.backtest_zscore_mean_reversion(
                 data[a], data[b], lookback=lb, entry_z=2.0, exit_z=0.0,
-                stop_z=3.5, notional_per_leg=1000.0, require_reversion=True,
+                stop_z=3.5, notional_per_leg=50.0, require_reversion=True,
                 fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0,
             )[1]
             diag = backtest.z_diagnostics(out, lb)

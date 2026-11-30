@@ -28,6 +28,10 @@ type Bar struct {
 	Ask float64
 }
 
+// DefaultNotional is the standard per-trade size in USDT. Leg B is scaled by
+// the hedge beta: notionalB = DefaultNotional * beta.
+const DefaultNotional = 50.0
+
 // Signal is the current state for one pair.
 type Signal struct {
 	Pair      string  `json:"pair"`
@@ -38,6 +42,8 @@ type Signal struct {
 	HedgeBeta float64 `json:"hedge_beta"`
 	AskA      float64 `json:"ask_a"`
 	AskB      float64 `json:"ask_b"`
+	NotionalA float64 `json:"notional_a"`
+	NotionalB float64 `json:"notional_b"`
 	EntryZ    float64 `json:"entry_z"`
 	ExitZ     float64 `json:"exit_z"`
 	StopZ     float64 `json:"stop_z"`

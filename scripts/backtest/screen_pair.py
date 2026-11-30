@@ -44,12 +44,12 @@ def run(a_symbol, b_symbol, days=180):
         for entry in (2.0, 2.4):
             out, s0 = backtest.backtest_zscore_mean_reversion(
                 a, b, lookback=lb, entry_z=entry, exit_z=0.0, stop_z=3.5,
-                notional_per_leg=1000.0, require_reversion=True,
+                notional_per_leg=50.0, require_reversion=True,
                 fee_bps_per_leg=0.0, slippage_bps_per_leg=0.0,
             )
             s2 = backtest.backtest_zscore_mean_reversion(
                 a, b, lookback=lb, entry_z=entry, exit_z=0.0, stop_z=3.5,
-                notional_per_leg=1000.0, require_reversion=True,
+                notional_per_leg=50.0, require_reversion=True,
                 fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0,
             )[1]
             last_out = out

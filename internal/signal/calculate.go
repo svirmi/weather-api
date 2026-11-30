@@ -158,6 +158,8 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	sig.HedgeBeta = last.beta
 	sig.AskA = last.askA
 	sig.AskB = last.askB
+	sig.NotionalA = DefaultNotional
+	sig.NotionalB = DefaultNotional * last.beta
 	sig.Position = pos
 	switch pos {
 	case 1:

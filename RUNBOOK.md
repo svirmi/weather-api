@@ -217,10 +217,11 @@ no need for the `?api=` override there.
 
 `/api/v1/signals` returns `as_of`, the six collected symbols, and one signal per
 pair with `state` (`FLAT`, `LONG_A_SHORT_B`, `SHORT_A_LONG_B`), `position`, latest
-4H-bar UTC `ts`, `z`, `hedge_beta`, both ask prices, thresholds, and a reason
-when flat. Per-pair lookbacks/entries are fixed from the walk-forward screen:
-30/2.2, 60/2.0, 90/2.2 and 90/2.4 (4H bars). With less than two full lookback
-windows, the state is `FLAT` with reason `insufficient data`.
+4H-bar UTC `ts`, `z`, `hedge_beta`, both ask prices, `notional_a`/`notional_b`
+sized at the $50-per-trade standard (`notional_b = 50 × beta`), thresholds, and
+a reason when flat. Per-pair lookbacks/entries are fixed from the walk-forward
+screen: 30/2.2, 60/2.0, 90/2.2 and 90/2.4 (4H bars). With less than two full
+lookback windows, the state is `FLAT` with reason `insufficient data`.
 
 `/api/v1/cointegration?pair=XPT-XPD` (omit `pair` for all) exposes realtime
 diagnostics from the same cached bars: hedge beta/alpha, correlation, residual,

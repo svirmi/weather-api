@@ -184,7 +184,7 @@ def backtest_zscore_mean_reversion(
     entry_z: float = 2.0,
     exit_z: float = 0.0,
     stop_z: float = 3.5,
-    notional_per_leg: float = 1000.0,
+    notional_per_leg: float = 50.0,
     require_reversion: bool = True,
     fee_bps_per_leg: float = 2.0,
     slippage_bps_per_leg: float = 2.0,
@@ -280,7 +280,7 @@ if __name__ == "__main__":
     for lookback in LOOKBACKS:
         results, stats = backtest_zscore_mean_reversion(
             df_a, df_b, lookback=lookback, entry_z=2.0, exit_z=0.0,
-            stop_z=3.5, notional_per_leg=1000.0,
+            stop_z=3.5, notional_per_leg=50.0,
             require_reversion=True, fee_bps_per_leg=2.0, slippage_bps_per_leg=2.0,
         )
         diag = z_diagnostics(results, lookback)
