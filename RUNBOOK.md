@@ -106,10 +106,16 @@ template describing the remote pilot:
 
 1. A project (`weather api`, `europe-west`) and a PostgreSQL 16 addon (`pg-1`,
    TLS enabled, 6 GB storage).
-2. A secret group that maps the addon's `POSTGRES_URI` to `DB_DSN`. Credentials
-   live only in Northflank — never in this repository.
+2. A secret group `API-KEYS` that maps the addon's `POSTGRES_URI` to `DB_DSN`.
+   Its `restricted: false` setting makes it inherited by **all** services and
+   jobs in the project, so no service-level secret link is required — adding a
+   manual UI attachment is redundant and can be wiped by a template apply.
+   Credentials live only in Northflank — never in this repository.
 3. A combined service (`weather-api`) built from this repo on `main`, public
    HTTP port 9090, 1 instance, **CI disabled**, build cache disabled.
+4. A second combined service (`signal-engine`) built from the same repo on
+   `main`, using `/Dockerfile.signal` (now a Python image), public HTTP port
+   9093, 1 instance, **CI disabled**.
 
 One-time setup: create a template linked to this repository/branch `main` with
 path `/northflank.json`. GitOps is linked, but **template autorun is disabled**
@@ -134,19 +140,21 @@ for `DB_DSN` if a platform injects that name instead.
 
 ## Second service scaffold (`signal-engine`)
 
-`cmd/signalengine` plus `Dockerfile.signal` build a distroless service on port
-9093 with `/healthz`, `/metrics`, `/api/v1/info` and `/api/v1/signals`. It reads
-`book_l1` with a read-only 2-connection pool, resamples to 4H ask closes, and
-emits the current state for all four collected pairs (XPT/XPD, XAU/XAG,
-XAG/XPT, OP/AVAX) using the validated strategy. It writes nothing and places no
-orders. Signals are cached 60 s; the service initially verifies that Northflank
-builds and runs two services from this repository.
+The `signal/` Python package plus `Dockerfile.signal` build the signal engine
+on port 9093 with `/healthz`, `/metrics`, `/api/v1/info`, `/api/v1/signals` and
+`/api/v1/cointegration`. It reads `book_l1` with a read-only connection,
+resamples to 4H ask closes, and emits the current state for all four collected
+pairs (XPT/XPD, XAU/XAG, XAG/XPT, OP/AVAX) using the shared Python strategy. It
+writes nothing and places no orders. Signals and diagnostics are cached 60 s.
+`Dockerfile.signal` is a **drop-in replacement**: the Northflank path stays
+`/Dockerfile.signal`; the old Go implementation in `cmd/signalengine` and
+`internal/signal` is retained only as rollback.
 
 `northflank.json` defines it as a second `CombinedService` using
 `/Dockerfile.signal`; the collector still uses `/Dockerfile` and is unchanged.
-The scaffold port is public for the initial two-service test; make it private
-or authenticated before adding real signal data. Expected public URL pattern:
-`https://p01--signal-engine--<project-id>.code.run/healthz`.
+The port remains public for now by explicit decision; treat the signal URL as
+sensitive and make it private/authenticated before exposing it widely. Expected
+public URL pattern: `https://p01--signal-engine--<project-id>.code.run/healthz`.
 
 Because `autorun` and `disabledCI` are both false, apply the template manually,
 then build and deploy both services manually from the Northflank UI. Applying
