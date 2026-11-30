@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	historyTimeout = 10 * time.Second
-	liveTimeout    = 3 * time.Second
-	liveLimit      = 500
+	historyTimeout  = 10 * time.Second
+	extremesTimeout = 25 * time.Second
+	liveTimeout     = 3 * time.Second
+	liveLimit       = 500
 )
 
 // The range predicate is repeated on both legs so partition pruning is
@@ -205,7 +206,10 @@ func (s *Store) Latest(ctx context.Context, pair Pair) (*Latest, error) {
 // Extremes returns the earliest-timestamp minimum and maximum ask/ask ratio
 // in the window, plus the number of aligned points used.
 func (s *Store) Extremes(ctx context.Context, pair Pair, preset Preset, from, to time.Time) (int64, *Point, *Point, error) {
-	ctx, cancel := context.WithTimeout(ctx, historyTimeout)
+	// Extremes runs three sequential scans (count + min + max over the joined
+	// legs, each sorting by the computed ratio), so it gets a longer budget
+	// than the single-scan history query.
+	ctx, cancel := context.WithTimeout(ctx, extremesTimeout)
 	defer cancel()
 	args := []any{pair.Num, pair.Den, from, to}
 

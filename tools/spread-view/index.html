@@ -412,24 +412,24 @@ async function loadExtremes() {
   for (const pid of Object.keys(PAIRS)) {
     state.extremesByPair[pid] = null;
   }
-  const pairs = Object.keys(PAIRS);
-  const results = await Promise.all(pairs.map(async (pid) => {
+  // Fetch sequentially, not in parallel: each extremes call runs three heavy
+  // SQL scans, and the API pool has 2 connections. Four concurrent calls queue
+  // behind each other and jointly hit the query timeout (HTTP 500 on 1d+).
+  // Cells render progressively as each pair resolves.
+  for (const pid of Object.keys(PAIRS)) {
     try {
       const url = API + "/api/v1/spread/extremes/fresh?pair=" + encodeURIComponent(pid) +
                   "&range=" + encodeURIComponent(range);
       const r = await getJSON(url);
-      return { pid, data: (r.min && r.max) ? r : null, error: null };
+      state.extremesByPair[pid] = { data: (r.min && r.max) ? r : null, error: null };
     } catch (e) {
       const msg = String((e && e.message) || e);
-      const error = msg.includes("422") ? "Not enough data" :
-                    msg.includes("404") ? "endpoint not deployed" : msg;
-      return { pid, data: null, error };
+      state.extremesByPair[pid] = { data: null, error:
+        msg.includes("422") ? "Not enough data" :
+        msg.includes("404") ? "endpoint not deployed" : msg };
     }
-  }));
-  for (const r of results) {
-    state.extremesByPair[r.pid] = { data: r.data, error: r.error };
+    renderCards();
   }
-  renderCards();
 }
 
 function legNames(pairId) {
