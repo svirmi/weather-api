@@ -12,7 +12,8 @@ from . import store
 from .strategy import PAIRS, calculate_signal, diagnose_pair
 
 SERVICE = "signal-engine"
-VERSION = "0.3.0-python"
+VERSION = "0.3.1-python"
+GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 CACHE_TTL = 60.0
 HISTORY_DAYS = 35
 
@@ -124,7 +125,7 @@ def make_handler(engine, metrics):
                     self.wfile.write(body)
                 elif path == "/api/v1/info":
                     self.send_json(200, {
-                        "service": SERVICE, "version": VERSION,
+                        "service": SERVICE, "version": VERSION, "git_sha": GIT_SHA,
                         "purpose": "read-only pair signals for the four collected pairs",
                     })
                 elif path == "/api/v1/signals":

@@ -3,7 +3,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/collector ./cmd/collector
+ARG GIT_SHA=unknown
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.gitSHA=$GIT_SHA" -o /out/collector ./cmd/collector
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/collector /collector

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -30,6 +31,22 @@ import (
 	"metals-collector/internal/verify"
 	view "metals-collector/tools/spread-view"
 )
+
+const collectorVersion = "0.4.0-four-pairs"
+
+// gitSHA is injected at build time via:
+//
+//	go build -ldflags "-X main.gitSHA=<commit>"
+//
+// and can be overridden at runtime with the GIT_SHA env var (wins).
+var gitSHA = "unknown"
+
+func gitRevision() string {
+	if v := os.Getenv("GIT_SHA"); v != "" {
+		return v
+	}
+	return gitSHA
+}
 
 func main() {
 	logger := newLogger()
@@ -96,6 +113,8 @@ func serve(_ []string, doMigrate bool, log *slog.Logger) error {
 		return err
 	}
 	log.Info("starting collector",
+		"version", collectorVersion,
+		"git_sha", gitRevision(),
 		"symbols", strings.Join(cfg.Symbols, ","),
 		"weight_budget_per_min", cfg.WeightBudget(),
 		"retention_days", cfg.RetentionDays)
@@ -144,6 +163,17 @@ func serve(_ []string, doMigrate bool, log *slog.Logger) error {
 
 	reg := registerMetrics(cfg)
 	opsSrv := ops.NewServer(cfg.MetricsAddr, reg, log)
+
+	opsSrv.Mount("/api/v1/info", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"service": "collector",
+			"version": collectorVersion,
+			"git_sha": gitRevision(),
+			"symbols": cfg.Symbols,
+		})
+		_ = r
+	}))
 
 	// Serve the self-contained dashboard on the same public endpoint.
 	chartHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+func TestGitRevisionPrefersEnv(t *testing.T) {
+	t.Setenv("GIT_SHA", "env-sha-1")
+	if got := gitRevision(); got != "env-sha-1" {
+		t.Fatalf("gitRevision = %q, want env override", got)
+	}
+}
+
+func TestCollectorVersionSet(t *testing.T) {
+	if collectorVersion == "" || collectorVersion == "unknown" {
+		t.Fatalf("collectorVersion = %q, want a release version", collectorVersion)
+	}
+}
+
 func TestSubcommandArgs(t *testing.T) {
 	original := os.Args
 	defer func() { os.Args = original }()
