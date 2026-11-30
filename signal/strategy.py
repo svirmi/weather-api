@@ -1,0 +1,160 @@
+"""Pairs mean-reversion strategy shared by live service and backtests.
+
+Bars are 4H ask closes indexed by UTC epoch seconds. The implementation mirrors
+scripts/backtest/backtest.py exactly: rolling OLS residual of log(A) on log(B),
+z-score, crossing-back entries, zero-cross exits and a hard stop.
+"""
+
+import math
+
+import numpy as np
+import pandas as pd
+
+PAIRS = [
+    {"id": "XPT-XPD", "num": "XPTUSDT", "den": "XPDUSDT", "lookback": 30, "entry_z": 2.2, "exit_z": 0.0, "stop_z": 3.5},
+    {"id": "XAU-XAG", "num": "XAUUSDT", "den": "XAGUSDT", "lookback": 60, "entry_z": 2.0, "exit_z": 0.0, "stop_z": 3.5},
+    {"id": "XAG-XPT", "num": "XAGUSDT", "den": "XPTUSDT", "lookback": 90, "entry_z": 2.2, "exit_z": 0.0, "stop_z": 3.5},
+    {"id": "OP-AVAX", "num": "OPUSDT", "den": "AVAXUSDT", "lookback": 90, "entry_z": 2.4, "exit_z": 0.0, "stop_z": 3.5},
+]
+
+ADF_5PCT = -2.86
+
+
+def aligned_frame(bars_a: pd.DataFrame, bars_b: pd.DataFrame) -> pd.DataFrame:
+    """Align two ask-price bar frames by timestamp."""
+    a = bars_a["ask"] if "ask" in bars_a else bars_a["close"]
+    b = bars_b["ask"] if "ask" in bars_b else bars_b["close"]
+    return pd.concat([a, b], axis=1, keys=["a", "b"]).dropna().sort_index()
+
+
+def rolling_residual(aligned: pd.DataFrame, lookback: int) -> pd.DataFrame:
+    """Return log prices, hedge beta, residual and z-score."""
+    out = pd.DataFrame(index=aligned.index)
+    la, lb = np.log(aligned["a"]), np.log(aligned["b"])
+    out["la"], out["lb"] = la, lb
+    cov = la.rolling(lookback).cov(lb)
+    var = lb.rolling(lookback).var()
+    beta = (cov / var.replace(0, np.nan)).replace([np.inf, -np.inf], np.nan).fillna(1.0).clip(0.05, 20.0)
+    alpha = la.rolling(lookback).mean() - beta * lb.rolling(lookback).mean()
+    out["beta"] = beta
+    out["residual"] = la - (alpha + beta * lb)
+    avg = out["residual"].rolling(lookback).mean()
+    sd = out["residual"].rolling(lookback).std().replace(0, np.nan)
+    out["z"] = (out["residual"] - avg) / sd
+    return out
+
+
+def replay_positions(z: pd.Series, entry_z: float, exit_z: float, stop_z: float) -> pd.Series:
+    """Replay the z-score path into positions with crossing-back entries."""
+    positions = np.zeros(len(z), dtype=int)
+    pos = 0
+    prev_z = np.nan
+    values = z.to_numpy()
+    for i, z_val in enumerate(values):
+        if not np.isfinite(z_val):
+            positions[i] = 0
+            prev_z = np.nan
+            continue
+        crossing_back = np.isfinite(prev_z)
+        if pos == 0:
+            if z_val >= entry_z and crossing_back and z_val < prev_z:
+                pos = -1
+            elif z_val <= -entry_z and crossing_back and z_val > prev_z:
+                pos = 1
+        elif pos == -1:
+            if z_val <= exit_z or z_val >= stop_z:
+                pos = 0
+        elif pos == 1:
+            if z_val >= -exit_z or z_val <= -stop_z:
+                pos = 0
+        positions[i] = pos
+        prev_z = z_val
+    return pd.Series(positions, index=z.index)
+
+
+def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict:
+    """Current signal state for one pair."""
+    out = {
+        "pair": cfg["id"], "state": "FLAT", "position": 0, "ts": 0,
+        "z": 0.0, "hedge_beta": 0.0, "ask_a": 0.0, "ask_b": 0.0,
+        "entry_z": cfg["entry_z"], "exit_z": cfg["exit_z"], "stop_z": cfg["stop_z"],
+        "reason": "insufficient data",
+    }
+    aligned = aligned_frame(bars_a, bars_b)
+    if len(aligned) < cfg["lookback"] + 1:
+        return out
+    stats = rolling_residual(aligned, cfg["lookback"])
+    if stats["z"].notna().sum() == 0:
+        return out
+    positions = replay_positions(stats["z"], cfg["entry_z"], cfg["exit_z"], cfg["stop_z"])
+    last = stats.iloc[-1]
+    pos = int(positions.iloc[-1])
+    out.update({
+        "ts": int(stats.index[-1]),
+        "z": float(last["z"]) if np.isfinite(last["z"]) else 0.0,
+        "hedge_beta": float(last["beta"]),
+        "ask_a": float(aligned["a"].iloc[-1]),
+        "ask_b": float(aligned["b"].iloc[-1]),
+        "position": pos,
+        "state": {1: "LONG_A_SHORT_B", -1: "SHORT_A_LONG_B", 0: "FLAT"}[pos],
+        "reason": "" if pos else "no active signal",
+    })
+    return out
+
+
+def adf_stat(residual: np.ndarray) -> float:
+    """Simplified ADF t-stat with one lag and constant."""
+    x, y = residual[:-1], residual[1:]
+    if len(x) < 3:
+        return math.nan
+    X = np.column_stack([np.ones(len(x)), x])
+    coeffs = np.linalg.lstsq(X, y, rcond=None)[0]
+    err = y - X @ coeffs
+    sigma2 = float(err @ err) / max(1, len(y) - 2)
+    var_x = float(((x - x.mean()) ** 2).sum())
+    if var_x <= 0:
+        return math.nan
+    se = math.sqrt(sigma2 / var_x)
+    return float((coeffs[1] - 1) / se) if se > 0 else math.nan
+
+
+def diagnose_pair(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict:
+    """Realtime cointegration diagnostics for one pair."""
+    out = {
+        "pair": cfg["id"], "from": 0, "to": 0, "bars": 0,
+        "hedge_beta": 0.0, "alpha": 0.0, "correlation": 0.0, "residual": 0.0,
+        "z": 0.0, "ar1": 0.0, "half_life_bars": 0.0, "adf_stat": 0.0,
+        "stationary": False, "reason": "insufficient data",
+    }
+    aligned = aligned_frame(bars_a, bars_b)
+    lookback = cfg["lookback"]
+    if len(aligned) < lookback + 2:
+        return out
+    stats = rolling_residual(aligned, lookback)
+    last = stats.iloc[-1]
+    window = stats["residual"].iloc[-lookback:].to_numpy()
+    if len(window) < 3 or not np.isfinite(window).all():
+        out["reason"] = "insufficient residual history"
+        return out
+    x, y = window[:-1], window[1:]
+    xv = x - x.mean()
+    denom = float((xv**2).sum())
+    ar1 = float((xv * (y - y.mean())).sum() / denom) if denom > 0 else math.nan
+    half_life = -math.log(2) / math.log(ar1) if 0 < ar1 < 1 else math.nan
+    adf = adf_stat(window)
+    out.update({
+        "from": int(aligned.index[-lookback]),
+        "to": int(aligned.index[-1]),
+        "bars": len(aligned),
+        "hedge_beta": float(last["beta"]),
+        "alpha": float(np.log(aligned["a"].iloc[-1]) - last["beta"] * np.log(aligned["b"].iloc[-1]) - last["residual"]),
+        "correlation": float(aligned["a"].iloc[-lookback:].corr(aligned["b"].iloc[-lookback:])),
+        "residual": float(last["residual"]),
+        "z": float(last["z"]) if np.isfinite(last["z"]) else 0.0,
+        "ar1": ar1,
+        "half_life_bars": half_life,
+        "adf_stat": adf,
+        "stationary": bool(adf < ADF_5PCT) if np.isfinite(adf) else False,
+        "reason": "",
+    })
+    return out
