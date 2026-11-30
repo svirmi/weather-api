@@ -28,13 +28,20 @@ def aligned_frame(bars_a: pd.DataFrame, bars_b: pd.DataFrame) -> pd.DataFrame:
 
 
 def rolling_residual(aligned: pd.DataFrame, lookback: int) -> pd.DataFrame:
-    """Return log prices, hedge beta, residual and z-score."""
+    """Return log prices, hedge beta, residual and z-score.
+
+    Canonical NaN-skip semantics (matches Go engine): beta is NaN when
+    variance is zero or the hedge is non-positive (no fillna/clip fallback);
+    residual and z are NaN for those windows. The first valid z appears at
+    index 2*lookback-1.
+    """
     out = pd.DataFrame(index=aligned.index)
     la, lb = np.log(aligned["a"]), np.log(aligned["b"])
     out["la"], out["lb"] = la, lb
     cov = la.rolling(lookback).cov(lb)
     var = lb.rolling(lookback).var()
-    beta = (cov / var.replace(0, np.nan)).replace([np.inf, -np.inf], np.nan).fillna(1.0).clip(0.05, 20.0)
+    beta = cov / var.replace(0, np.nan)
+    beta = beta.where(beta > 0)  # NaN for zero-variance or non-positive hedge
     alpha = la.rolling(lookback).mean() - beta * lb.rolling(lookback).mean()
     out["beta"] = beta
     out["residual"] = la - (alpha + beta * lb)
@@ -45,14 +52,19 @@ def rolling_residual(aligned: pd.DataFrame, lookback: int) -> pd.DataFrame:
 
 
 def replay_positions(z: pd.Series, entry_z: float, exit_z: float, stop_z: float) -> pd.Series:
-    """Replay the z-score path into positions with crossing-back entries."""
+    """Replay the z-score path into positions with crossing-back entries.
+
+    Canonical semantics (matches Go engine): on a non-finite z the previous
+    position is held (not forced flat) and prev is reset to NaN, so an entry
+    always requires two consecutive finite bars with a turn toward zero.
+    """
     positions = np.zeros(len(z), dtype=int)
     pos = 0
     prev_z = np.nan
     values = z.to_numpy()
     for i, z_val in enumerate(values):
         if not np.isfinite(z_val):
-            positions[i] = 0
+            positions[i] = pos
             prev_z = np.nan
             continue
         crossing_back = np.isfinite(prev_z)
@@ -81,7 +93,7 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
         "reason": "insufficient data",
     }
     aligned = aligned_frame(bars_a, bars_b)
-    if len(aligned) < cfg["lookback"] + 1:
+    if len(aligned) < 2 * cfg["lookback"]:
         return out
     stats = rolling_residual(aligned, cfg["lookback"])
     if stats["z"].notna().sum() == 0:

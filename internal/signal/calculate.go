@@ -78,9 +78,14 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 		logB[i] = math.Log(p.askB)
 	}
 
-	// Step 1: rolling OLS residual of log(A) on log(B).
+	// Step 1: rolling OLS residual of log(A) on log(B). Invalid windows stay
+	// NaN so they never contaminate a later z-window (no sentinel zeros).
 	resid := make([]float64, len(series))
 	betaAt := make([]float64, len(series))
+	for i := range resid {
+		resid[i] = math.NaN()
+		betaAt[i] = math.NaN()
+	}
 	for i := cfg.Lookback - 1; i < len(series); i++ {
 		lo := i - cfg.Lookback + 1
 		wa := logA[lo : i+1]
@@ -112,9 +117,19 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	for i := 2*cfg.Lookback - 1; i < len(series); i++ {
 		lo := i - cfg.Lookback + 1
 		window := resid[lo : i+1]
+		valid := true
+		for _, v := range window {
+			if !isFinite(v) {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			continue
+		}
 		avg := mean(window)
 		sd := stddev(window, avg)
-		if sd == 0 || betaAt[i] <= 0 || !isFinite(resid[i]) {
+		if sd == 0 || !isFinite(betaAt[i]) || betaAt[i] <= 0 || !isFinite(resid[i]) {
 			continue
 		}
 		zseries = append(zseries, point{
@@ -127,28 +142,14 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	}
 
 	pos := 0
-	prevZ := math.NaN()
+	var prevZ float64 = math.NaN()
+	var prevT int64 = -1
+	const barStep = int64(14400) // 4H bars: entries need consecutive finite bars
 	for _, p := range zseries {
 		if !isFinite(p.z) {
 			continue
 		}
-		crossingBack := isFinite(prevZ)
-		if pos == 0 {
-			if p.z >= cfg.EntryZ && crossingBack && p.z < prevZ {
-				pos = -1
-			} else if p.z <= -cfg.EntryZ && crossingBack && p.z > prevZ {
-				pos = 1
-			}
-		} else if pos == -1 {
-			if p.z <= cfg.ExitZ || p.z >= cfg.StopZ {
-				pos = 0
-			}
-		} else if pos == 1 {
-			if p.z >= -cfg.ExitZ || p.z <= -cfg.StopZ {
-				pos = 0
-			}
-		}
-		prevZ = p.z
+		pos, prevZ, prevT = stepState(pos, prevZ, prevT, int64(p.t), p.z, cfg, barStep)
 	}
 
 	last := zseries[len(zseries)-1]
@@ -168,6 +169,29 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 		sig.Reason = "no active signal"
 	}
 	return sig
+}
+
+// stepState advances the position state machine for one finite z value.
+// prevT is the timestamp of the previous finite z; entries require the
+// previous bar to be exactly one barStep earlier (no gap-bridging).
+func stepState(pos int, prevZ float64, prevT, t int64, z float64, cfg PairConfig, barStep int64) (int, float64, int64) {
+	crossingBack := isFinite(prevZ) && prevT >= 0 && t-prevT == barStep
+	if pos == 0 {
+		if z >= cfg.EntryZ && crossingBack && z < prevZ {
+			pos = -1
+		} else if z <= -cfg.EntryZ && crossingBack && z > prevZ {
+			pos = 1
+		}
+	} else if pos == -1 {
+		if z <= cfg.ExitZ || z >= cfg.StopZ {
+			pos = 0
+		}
+	} else if pos == 1 {
+		if z >= -cfg.ExitZ || z <= -cfg.StopZ {
+			pos = 0
+		}
+	}
+	return pos, z, t
 }
 
 // All computes signals for every configured pair.

@@ -201,7 +201,8 @@ def backtest_zscore_mean_reversion(
     log_a, log_b = np.log(aligned["close_a"]), np.log(aligned["close_b"])
     cov = log_a.rolling(lookback).cov(log_b)
     var_b = log_b.rolling(lookback).var().replace(0, np.nan)
-    beta = (cov / var_b).replace([np.inf, -np.inf], np.nan).fillna(1.0).clip(0.05, 20.0)
+    beta = cov / var_b
+    beta = beta.where(beta > 0)  # NaN for zero-variance / non-positive hedge (no fill/clip)
     alpha = log_a.rolling(lookback).mean() - beta * log_b.rolling(lookback).mean()
     residual = log_a - (alpha + beta * log_b)
     mean = residual.rolling(lookback).mean()
@@ -218,8 +219,8 @@ def backtest_zscore_mean_reversion(
     prev_z = np.nan
     for i, z in enumerate(z_vals):
         if not np.isfinite(z):
-            positions[i] = 0
-            prev_z = z
+            positions[i] = pos  # hold through gaps; prev reset blocks gap-bridged entries
+            prev_z = np.nan
             continue
         crossing_back = np.isfinite(prev_z)
         if pos == 0:

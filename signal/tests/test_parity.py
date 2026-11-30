@@ -56,6 +56,23 @@ class ParityTests(unittest.TestCase):
         # NaN resets prev_z; 3.0 starts a fresh observation, then 2.5 crosses back.
         self.assertEqual(list(pos), [0, 0, -1, 0])
 
+    def test_golden_state_machine_paths(self):
+        # SHORT: peak then turn down through +entry; hold; zero-cross exits.
+        z = pd.Series([1.5, 2.5, 2.2, 1.0, -0.1])
+        self.assertEqual(list(replay_positions(z, 2.0, 0.0, 3.5)), [0, 0, -1, -1, 0])
+        # LONG mirror.
+        z = pd.Series([-1.5, -2.5, -2.2, -1.0, 0.1])
+        self.assertEqual(list(replay_positions(z, 2.0, 0.0, 3.5)), [0, 0, 1, 1, 0])
+        # Stop breach exits immediately.
+        z = pd.Series([1.5, 2.5, 2.2, 3.6])
+        self.assertEqual(list(replay_positions(z, 2.0, 0.0, 3.5)), [0, 0, -1, 0])
+        # Rising through entry without a turn must not enter.
+        z = pd.Series([1.5, 2.5])
+        self.assertEqual(list(replay_positions(z, 2.0, 0.0, 3.5)), [0, 0])
+        # NaN holds position and blocks gap-bridged entries.
+        z = pd.Series([2.5, np.nan, 2.2])
+        self.assertEqual(list(replay_positions(z, 2.0, 0.0, 3.5)), [0, 0, 0])
+
 
 if __name__ == "__main__":
     unittest.main()

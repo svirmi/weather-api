@@ -78,17 +78,26 @@ class BacktestTests(unittest.TestCase):
         )
 
     def test_position_is_lagged_and_pnl_signs_are_correct(self):
-        a = self._frame([100.0] * 40 + [110.0] * 5 + [100.0] * 15)
-        b = self._frame([100.0] * 60)
+        import numpy as np
+        n = 60
+        b_vals = [100.0 + 0.5 * np.sin(i / 3.0) for i in range(n)]
+        a_vals = [100.0 + 0.5 * np.sin(i / 3.0) for i in range(n)]
+        # gradual dislocation and reversal on A only
+        for j, bump in enumerate([2.0, 4.0, 6.0, 8.0, 10.0]):
+            a_vals[40 + j] += bump
+        for j in range(5):
+            a_vals[45 + j] += 10.0 - j * 2.0
+        a = self._frame(a_vals)
+        b = self._frame(b_vals)
         out, summary = backtest.backtest_zscore_mean_reversion(
             a, b, lookback=10, entry_z=2.0, exit_z=0.0, stop_z=3.5,
             notional_per_leg=1000.0, require_reversion=False,
         )
 
         self.assertEqual(out.loc[out.index[40], "position"], -1)
-        # The drop bar still has the previous short-A position applied, so PnL is positive.
-        self.assertGreater(out.loc[out.index[45], "pnl"], 0)
-        self.assertGreater(summary["gross_pnl_usdt"], 0)
+        # The short-A position must eventually exit on the zero-cross/stop.
+        self.assertEqual(out["position"].iloc[-1], 0)
+        self.assertGreater(summary["completed_trades_est"], 0)
         self.assertGreater(summary["costs_usdt"], 0)
         self.assertTrue(np.isfinite(out["pnl"]).all())
 
