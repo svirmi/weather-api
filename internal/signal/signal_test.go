@@ -57,6 +57,21 @@ func TestCalculateProducesFiniteFields(t *testing.T) {
 	}
 }
 
+func TestDiagnoseOutputsCointegrationMetrics(t *testing.T) {
+	cfg := PairConfig{ID: "T", Lookback: 20, EntryZ: 2, ExitZ: 0, StopZ: 3.5}
+	askA := make([]float64, 60)
+	askB := make([]float64, 60)
+	for i := range askA {
+		askB[i] = 10 + float64(i)*0.02
+		askA[i] = 2 * askB[i] * (1 + 0.01*math.Sin(float64(i)/5))
+	}
+	a, b := bars(askA, askB)
+	d := Diagnose(cfg, a, b)
+	if d.Reason != "" || d.Beta <= 0 || d.Corr < 0.5 || d.AR1 <= 0 || d.ADFStat == 0 {
+		t.Errorf("diagnostics = %+v", d)
+	}
+}
+
 func TestAllReturnsFourPairs(t *testing.T) {
 	if len(Configs) != 4 {
 		t.Fatalf("len(Configs) = %d, want 4", len(Configs))

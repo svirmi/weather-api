@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	pairsignal "metals-collector/internal/signal"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -26,6 +28,14 @@ func TestLoadConfigRequiresDSN(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	if _, err := loadConfig(); err == nil {
 		t.Error("accepted missing DSN")
+	}
+}
+
+func TestFilterDiagnostics(t *testing.T) {
+	in := []pairsignal.Cointegration{{Pair: "XPT-XPD"}, {Pair: "OP-AVAX"}}
+	out := filterDiagnostics(in, "OP-AVAX")
+	if len(out) != 1 || out[0].Pair != "OP-AVAX" {
+		t.Errorf("filter = %+v", out)
 	}
 }
 

@@ -66,31 +66,37 @@ type engine struct {
 	pool        *pgxpool.Pool
 	mu          sync.Mutex
 	cached      pairsignal.Response
+	cachedBars  map[string][]pairsignal.Bar
 	cachedAt    time.Time
 	lastQueryMS atomic.Int64
 }
 
 func newEngine(pool *pgxpool.Pool) *engine { return &engine{pool: pool} }
 
-func (e *engine) snapshot(ctx context.Context) (pairsignal.Response, error) {
+func (e *engine) load(ctx context.Context) (pairsignal.Response, map[string][]pairsignal.Bar, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.cachedAt.IsZero() && time.Since(e.cachedAt) < cacheTTL {
-		return e.cached, nil
+		return e.cached, e.cachedBars, nil
 	}
 	start := time.Now()
 	defer func() { e.lastQueryMS.Store(time.Since(start).Milliseconds()) }()
 	bars, err := pairsignal.FetchBars(ctx, e.pool, allSymbols(), time.Now().UTC().AddDate(0, 0, -historyDays))
 	if err != nil {
-		return pairsignal.Response{}, err
+		return pairsignal.Response{}, nil, err
 	}
 	resp := pairsignal.Response{
 		AsOf:    time.Now().UTC().Unix(),
 		Symbols: allSymbols(),
 		Signals: pairsignal.All(bars),
 	}
-	e.cached, e.cachedAt = resp, time.Now()
-	return resp, nil
+	e.cached, e.cachedBars, e.cachedAt = resp, bars, time.Now()
+	return resp, bars, nil
+}
+
+func (e *engine) snapshot(ctx context.Context) (pairsignal.Response, error) {
+	resp, _, err := e.load(ctx)
+	return resp, err
 }
 
 func allSymbols() []string {
@@ -135,6 +141,27 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
+	mux.HandleFunc("/api/v1/cointegration", func(w http.ResponseWriter, r *http.Request) {
+		_, bars, err := eng.load(r.Context())
+		if err != nil {
+			st.errors.Add(1)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		all := pairsignal.DiagnoseAll(bars)
+		requested := r.URL.Query().Get("pair")
+		if requested != "" {
+			all = filterDiagnostics(all, requested)
+			if len(all) == 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown pair"})
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, struct {
+			AsOf  int64                      `json:"as_of"`
+			Pairs []pairsignal.Cointegration `json:"pairs"`
+		}{AsOf: time.Now().UTC().Unix(), Pairs: all})
+	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		fmt.Fprintln(w, "# TYPE signalengine_requests_total counter")
@@ -148,6 +175,16 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 		st.requests.Add(1)
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func filterDiagnostics(in []pairsignal.Cointegration, pair string) []pairsignal.Cointegration {
+	out := make([]pairsignal.Cointegration, 0, 1)
+	for _, d := range in {
+		if d.Pair == pair {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -210,6 +210,14 @@ when flat. Per-pair lookbacks/entries are fixed from the walk-forward screen:
 30/2.2, 60/2.0, 90/2.2 and 90/2.4 (4H bars). With less than two full lookback
 windows, the state is `FLAT` with reason `insufficient data`.
 
+`/api/v1/cointegration?pair=XPT-XPD` (omit `pair` for all) exposes realtime
+diagnostics from the same cached bars: hedge beta/alpha, correlation, residual,
+z-score, AR(1), half-life in 4H bars, a simplified ADF statistic and a
+stationary flag. For a proper offline study, export 4H ask bars from `book_l1`
+using the COPY query in `scripts/backtest/cointegration_research.py`, then run
+that script to write `COINTEGRATION_RESEARCH.md`. The realtime ADF is a
+simplified approximation; the offline script is the research reference.
+
 API-specific counters are mirrored into `/metrics` and are also exposed at
 `/api/v1/rawproxy-metrics` and `/api/v1/spread-metrics` (including
 `spread_last_query_ms`). The data APIs use their own `pgxpool` with
