@@ -4,25 +4,25 @@ Same strategy for every pair: rolling OLS hedge-ratio residual of log(A) on log(
 
 | Pair | LB | Net (0 cost) | Net (2bps slip) | Trades | Max DD | Beta | mean z | z AC1 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| XAU_USDT / SILVER_USDT | 60 | 85.59 | 76.92 | 14 | -25.24 | 0.533 | 0.030 | 0.903 |
-| XAU_USDT / SILVER_USDT | 120 | 51.25 | 47.60 | 6 | -47.63 | 0.562 | -0.067 | 0.939 |
-| XPT_USDT / XPD_USDT | 60 | 108.39 | 99.76 | 12 | -107.27 | 0.787 | 0.100 | 0.888 |
-| XPT_USDT / XPD_USDT | 120 | -18.69 | -22.07 | 5 | -99.15 | 0.720 | 0.285 | 0.930 |
-| XPT_USDT / COPPER_USDT | 60 | 3.90 | -4.47 | 12 | -204.04 | 0.919 | -0.004 | 0.912 |
-| XPT_USDT / COPPER_USDT | 120 | 59.54 | 52.24 | 9 | -83.07 | 0.896 | -0.070 | 0.945 |
-| XAU_USDT / COPPER_USDT | 60 | -60.92 | -71.47 | 16 | -139.04 | 0.650 | 0.029 | 0.942 |
-| XAU_USDT / COPPER_USDT | 120 | -0.88 | -6.81 | 9 | -56.26 | 0.634 | 0.069 | 0.972 |
-| SILVER_USDT / COPPER_USDT | 60 | -83.50 | -94.87 | 13 | -155.28 | 1.214 | 0.010 | 0.943 |
-| SILVER_USDT / COPPER_USDT | 120 | 160.88 | 153.33 | 8 | -61.75 | 1.233 | 0.012 | 0.964 |
+| XAU_USDT / SILVER_USDT | 60 | 4.28 | 3.85 | 14 | -1.26 | 0.505 | 0.007 | 0.904 |
+| XAU_USDT / SILVER_USDT | 120 | 2.56 | 2.38 | 6 | -2.38 | 0.507 | -0.065 | 0.939 |
+| XPT_USDT / XPD_USDT | 60 | 8.83 | 8.40 | 12 | -3.13 | 0.795 | 0.070 | 0.879 |
+| XPT_USDT / XPD_USDT | 120 | -0.93 | -1.10 | 5 | -4.96 | 0.694 | 0.288 | 0.930 |
+| XPT_USDT / COPPER_USDT | 60 | 8.21 | 7.94 | 7 | -4.11 | 1.091 | -0.024 | 0.868 |
+| XPT_USDT / COPPER_USDT | 120 | 3.83 | 3.47 | 8 | -4.40 | 0.956 | -0.038 | 0.942 |
+| XAU_USDT / COPPER_USDT | 60 | 0.50 | 0.17 | 10 | -5.36 | 0.736 | 0.029 | 0.927 |
+| XAU_USDT / COPPER_USDT | 120 | 7.00 | 6.88 | 3 | -2.12 | 0.667 | -0.031 | 0.968 |
+| SILVER_USDT / COPPER_USDT | 60 | -0.40 | -0.68 | 6 | -9.07 | 1.374 | -0.062 | 0.928 |
+| SILVER_USDT / COPPER_USDT | 120 | 10.77 | 10.43 | 7 | -3.09 | 1.362 | 0.072 | 0.959 |
 
 ## Ranking (lookback 60, robust = positive at both 60 and 120)
 
 | Rank | Pair | Robust | Net 60 | Net 120 | Net/DD |
 |---:|---|---|---:|---:|---:|
-| 1 | XAU_USDT / SILVER_USDT | yes | 85.59 | 51.25 | 3.39 |
-| 2 | XPT_USDT / COPPER_USDT | yes | 3.90 | 59.54 | 0.02 |
-| 3 | XPT_USDT / XPD_USDT | no | 108.39 | -18.69 | 1.01 |
-| 4 | XAU_USDT / COPPER_USDT | no | -60.92 | -0.88 | -0.44 |
-| 5 | SILVER_USDT / COPPER_USDT | no | -83.50 | 160.88 | -0.54 |
+| 1 | XPT_USDT / COPPER_USDT | yes | 8.21 | 3.83 | 2.00 |
+| 2 | XAU_USDT / SILVER_USDT | yes | 4.28 | 2.56 | 3.40 |
+| 3 | XAU_USDT / COPPER_USDT | yes | 0.50 | 7.00 | 0.09 |
+| 4 | XPT_USDT / XPD_USDT | no | 8.83 | -0.93 | 2.82 |
+| 5 | SILVER_USDT / COPPER_USDT | no | -0.40 | 10.77 | -0.04 |
 
 Caveats: one in-sample 180-day window, MEXC 4H klines, no funding/borrow, parameters not walk-forward validated.

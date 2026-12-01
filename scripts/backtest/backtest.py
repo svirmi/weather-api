@@ -7,21 +7,22 @@ import requests
 BASE_URL = "https://contract.mexc.com"
 
 
-def fetch_mexc_4h_klines(
+def fetch_mexc_klines(
     symbol: str,
     days_back: int = 180,
     interval: str = "Hour4",
+    step_sec: int = 4 * 3600,
 ) -> pd.DataFrame:
-    """Fetch historical 4H klines from MEXC contract market API in chunks."""
+    """Fetch historical klines from MEXC contract market API in chunks.
+    Defaults to 4H; use interval="Min60", step_sec=3600 for 1H bars."""
     now_sec = int(time.time())
     start_sec = now_sec - days_back * 86400
-    step_sec = 4 * 3600
 
     all_rows = []
     cursor_start = start_sec
 
     while cursor_start < now_sec:
-        # Request ~500 4H candles per batch
+        # Request ~500 candles per batch
         cursor_end = min(now_sec, cursor_start + step_sec * 500)
         url = f"{BASE_URL}/api/v1/contract/kline/{symbol}"
         params = {
@@ -92,6 +93,11 @@ def fetch_mexc_4h_klines(
         .set_index("timestamp")
     )
     return df
+
+
+def fetch_mexc_4h_klines(symbol: str, days_back: int = 180) -> pd.DataFrame:
+    """Backward-compatible 4H fetch (used by the existing reports and tests)."""
+    return fetch_mexc_klines(symbol, days_back, interval="Hour4", step_sec=4 * 3600)
 
 
 def z_diagnostics(aligned: pd.DataFrame, lookback: int) -> dict:
