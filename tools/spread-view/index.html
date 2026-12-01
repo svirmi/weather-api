@@ -283,13 +283,16 @@ async function loadHistory() {
   render();
 }
 
-function setRange(id) {
+async function setRange(id) {
   stopPolling();
   state.range = id;
   state.hover = null;
   [...$("ranges").children].forEach((b) => b.classList.toggle("active", b.dataset.range === id));
+  // Sequential page load: history first, then extremes. Firing the 1D
+  // history scan concurrently with the four extremes scans queues everything
+  // behind the 2-connection API pool and times the chart out.
   if (id === "LIVE") pollLive();
-  else loadHistory();
+  else await loadHistory();
   loadExtremes();
 }
 

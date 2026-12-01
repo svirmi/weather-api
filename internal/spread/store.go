@@ -11,7 +11,9 @@ import (
 )
 
 const (
-	historyTimeout  = 10 * time.Second
+	// History scans one window with GROUP BY buckets; 1d/7d need headroom
+	// on a small shared-CPU database when the pool is busy.
+	historyTimeout  = 20 * time.Second
 	extremesTimeout = 25 * time.Second
 	liveTimeout     = 3 * time.Second
 	liveLimit       = 500
