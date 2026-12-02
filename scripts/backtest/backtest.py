@@ -197,6 +197,7 @@ def backtest_zscore_mean_reversion(
     exit_mode: str = "z_zero",
     exit_band: float = 0.5,
     max_hold_bars: int = 0,
+    spread_mode: str = "log",
 ) -> tuple[pd.DataFrame, dict]:
     """
     Mean-reversion backtest on the rolling OLS residual of log(A) on log(B).
@@ -209,20 +210,29 @@ def backtest_zscore_mean_reversion(
       time    — ignore z for exit, close after max_hold_bars.
     max_hold_bars > 0 adds a hard time cap to any mode. Default parameters
     reproduce the original strategy exactly.
+
+    Spread basis:
+      log — OLS on log prices (default, validated);
+      raw — OLS on plain prices instead of logs.
     """
     if exit_mode not in ("z_zero", "z_band", "time"):
         raise ValueError(f"unknown exit_mode: {exit_mode}")
+    if spread_mode not in ("log", "raw"):
+        raise ValueError(f"unknown spread_mode: {spread_mode}")
     aligned = pd.DataFrame({"close_a": df_a["close"], "close_b": df_b["close"]}).dropna()
     aligned["ret_a"] = aligned["close_a"].pct_change().fillna(0.0)
     aligned["ret_b"] = aligned["close_b"].pct_change().fillna(0.0)
 
-    log_a, log_b = np.log(aligned["close_a"]), np.log(aligned["close_b"])
-    cov = log_a.rolling(lookback).cov(log_b)
-    var_b = log_b.rolling(lookback).var().replace(0, np.nan)
+    if spread_mode == "log":
+        px_a, px_b = np.log(aligned["close_a"]), np.log(aligned["close_b"])
+    else:
+        px_a, px_b = aligned["close_a"], aligned["close_b"]
+    cov = px_a.rolling(lookback).cov(px_b)
+    var_b = px_b.rolling(lookback).var().replace(0, np.nan)
     beta = cov / var_b
     beta = beta.where(beta > 0)  # NaN for zero-variance / non-positive hedge (no fill/clip)
-    alpha = log_a.rolling(lookback).mean() - beta * log_b.rolling(lookback).mean()
-    residual = log_a - (alpha + beta * log_b)
+    alpha = px_a.rolling(lookback).mean() - beta * px_b.rolling(lookback).mean()
+    residual = px_a - (alpha + beta * px_b)
     mean = residual.rolling(lookback).mean()
     std = residual.rolling(lookback).std().replace(0, np.nan)
     aligned["hedge_beta"] = beta
