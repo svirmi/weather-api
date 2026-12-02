@@ -140,6 +140,32 @@ In-sample best 60/2.0 = 7.90. OOS net -1.34, DD -4.27, trades 4. Full-sample bes
 | 2 | 90 | 2.2 | 1.89 | -0.43 | -2.54 | 3 |
 | 3 | 90 | 2.4 | 2.30 | -0.11 | -1.86 | 1 |
 
+### SILVER_USD1/SILVER_USDT — direct-pair deep dive
+
+Same metal, different margin currency (beta 1.001–1.002 at every lookback).
+Log-spread: mean −11 bps, std 23.8 bps, extremes −291/+271 bps. ADF t-stat
+−7.4 (strongly stationary — trivially, it is the same silver), OU half-life
+~0.2 days: deviations snap back within about one 4H bar. Only 48 of 962
+finite-z bars sit beyond ±2.0, and the book holds a position 1–3% of the time.
+
+| LB | Entry | Net @2bps | Trades | Net @realistic 35bps/leg | Costs @35bps |
+|---:|---:|---:|---:|---:|---:|
+| 30 | 2.0 | +1.53 | 3 | −0.59 | 2.24 |
+| 30 | 2.4 | +1.51 | 1 | +0.80 | 0.75 |
+| 60 | 2.0 | +1.72 | 7 | −3.20 | 5.20 |
+| 60 | 2.4 | +1.48 | 5 | −2.04 | 3.72 |
+| 120 | 2.0 | +2.13 | 7 | −2.78 | 5.18 |
+| 120 | 2.4 | +1.51 | 5 | −1.99 | 3.70 |
+
+Reading: at fantasy 2 bps costs the pair "earns" $1.50–2 over six months on
+1–7 trades — dust, not a strategy. At realistic costs (USD1 leg quoted
+~66 bps wide, so ~35 bps/leg all-in) every configuration goes negative
+except one single 1-bar trade. The typical signal (~20–25 bps deviation on
+$50 ≈ cents) is smaller than the crossable spread on the USD1 leg alone.
+The ±270 bps prints are USD1-leg illiquidity, not executable edge. This is
+stablecoin-basis trading (USDT vs USD1) with silver as the vehicle, not a
+metals spread — **reject as untradable**.
+
 ## Liquidity (MEXC contract ticker, 2026-12-02)
 
 | Symbol | Last | 24h volume | Open interest | Bid / Ask | Spread |
