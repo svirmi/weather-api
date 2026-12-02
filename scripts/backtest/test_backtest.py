@@ -130,5 +130,77 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("autocorr_lag1", diag)
 
 
+class ExitRuleTests(unittest.TestCase):
+    """Exit variants must be optional and must actually shorten holding."""
+
+    def _frames(self):
+        n = 80
+        idx = pd.date_range("2026-01-01", periods=n, freq="4h", tz="UTC")
+        b = [100.0 + 0.5 * np.sin(i / 4.0) for i in range(n)]
+        bump = [
+            0.0 if i < 15 else (10.0 if i < 25 else max(0.0, 10.0 - (i - 25) * 0.25))
+            for i in range(n)
+        ]
+        a = [b[i] + bump[i] for i in range(n)]
+
+        def frame(values):
+            return pd.DataFrame(
+                {k: pd.Series(values, index=idx, dtype=float)
+                 for k in ("close", "open", "high", "low")}
+            )
+
+        return frame(a), frame(b)
+
+    @staticmethod
+    def _holding_runs(out):
+        mask = (out["position"].to_numpy() != 0).astype(int)
+        runs, cur = [], 0
+        for v in mask:
+            if v:
+                cur += 1
+            elif cur:
+                runs.append(cur)
+                cur = 0
+        if cur:
+            runs.append(cur)
+        return runs
+
+    def test_default_matches_explicit_z_zero(self):
+        a, b = self._frames()
+        kw = dict(lookback=10, entry_z=2.0, require_reversion=False)
+        base, _ = backtest.backtest_zscore_mean_reversion(a, b, **kw)
+        explicit, _ = backtest.backtest_zscore_mean_reversion(
+            a, b, exit_mode="z_zero", exit_band=0.5, max_hold_bars=0, **kw
+        )
+        pd.testing.assert_frame_equal(base, explicit)
+
+    def test_z_band_exits_earlier_than_z_zero(self):
+        a, b = self._frames()
+        kw = dict(lookback=10, entry_z=2.0, require_reversion=False)
+        _, base = backtest.backtest_zscore_mean_reversion(a, b, **kw)
+        _, band = backtest.backtest_zscore_mean_reversion(
+            a, b, exit_mode="z_band", exit_band=1.0, **kw
+        )
+        self.assertGreater(base["bars_in_market"], 0)
+        self.assertLess(band["bars_in_market"], base["bars_in_market"])
+
+    def test_time_cap_bounds_holding_even_through_z_gaps(self):
+        a, b = self._frames()
+        for cap in (3, 5):
+            out, summary = backtest.backtest_zscore_mean_reversion(
+                a, b, lookback=10, entry_z=2.0, require_reversion=False,
+                exit_mode="time", max_hold_bars=cap,
+            )
+            runs = self._holding_runs(out)
+            self.assertTrue(runs)
+            self.assertLessEqual(max(runs), cap)
+            self.assertLessEqual(summary["bars_in_market"], cap * len(runs))
+
+    def test_invalid_exit_mode_is_rejected(self):
+        a, b = self._frames()
+        with self.assertRaises(ValueError):
+            backtest.backtest_zscore_mean_reversion(a, b, exit_mode="nonsense")
+
+
 if __name__ == "__main__":
     unittest.main()

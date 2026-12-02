@@ -194,12 +194,24 @@ def backtest_zscore_mean_reversion(
     require_reversion: bool = True,
     fee_bps_per_leg: float = 2.0,
     slippage_bps_per_leg: float = 2.0,
+    exit_mode: str = "z_zero",
+    exit_band: float = 0.5,
+    max_hold_bars: int = 0,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Mean-reversion backtest on the rolling OLS residual of log(A) on log(B).
     Position +1 means long A / short B (residual unusually low); -1 means
     short A / long B (residual unusually high). Positions are lagged one bar.
+
+    Exit rules (stop_z always applies):
+      z_zero  — exit when z crosses back through exit_z (original behavior);
+      z_band  — exit when |z| <= exit_band (earlier profit-taking);
+      time    — ignore z for exit, close after max_hold_bars.
+    max_hold_bars > 0 adds a hard time cap to any mode. Default parameters
+    reproduce the original strategy exactly.
     """
+    if exit_mode not in ("z_zero", "z_band", "time"):
+        raise ValueError(f"unknown exit_mode: {exit_mode}")
     aligned = pd.DataFrame({"close_a": df_a["close"], "close_b": df_b["close"]}).dropna()
     aligned["ret_a"] = aligned["close_a"].pct_change().fillna(0.0)
     aligned["ret_b"] = aligned["close_b"].pct_change().fillna(0.0)
@@ -223,9 +235,16 @@ def backtest_zscore_mean_reversion(
     positions = np.zeros(len(aligned), dtype=int)
     pos = 0
     prev_z = np.nan
+    entry_bar = None
     for i, z in enumerate(z_vals):
         if not np.isfinite(z):
-            positions[i] = pos  # hold through gaps; prev reset blocks gap-bridged entries
+            # Hold through gaps (prev reset blocks gap-bridged entries), but a
+            # hard time cap still applies even when z cannot be evaluated.
+            if (pos != 0 and max_hold_bars > 0 and entry_bar is not None
+                    and i - entry_bar >= max_hold_bars):
+                pos = 0
+                entry_bar = None
+            positions[i] = pos
             prev_z = np.nan
             continue
         crossing_back = np.isfinite(prev_z)
@@ -234,12 +253,28 @@ def backtest_zscore_mean_reversion(
                 pos = -1
             elif z <= -entry_z and (not require_reversion or (crossing_back and z > prev_z)):
                 pos = 1
-        elif pos == -1:
-            if z <= exit_z or z >= stop_z:
+            if pos != 0:
+                entry_bar = i
+        else:
+            timed_out = (
+                max_hold_bars > 0 and entry_bar is not None
+                and i - entry_bar >= max_hold_bars
+            )
+            stopped = (pos == -1 and z >= stop_z) or (pos == 1 and z <= -stop_z)
+            if exit_mode == "time":
+                exited = timed_out or stopped
+            elif exit_mode == "z_band":
+                band = exit_band if exit_band > 0 else exit_z
+                exited = (timed_out or stopped
+                          or (pos == -1 and z <= band)
+                          or (pos == 1 and z >= -band))
+            else:  # z_zero — identical to the original rule by default
+                exited = (timed_out or stopped
+                          or (pos == -1 and z <= exit_z)
+                          or (pos == 1 and z >= -exit_z))
+            if exited:
                 pos = 0
-        elif pos == 1:
-            if z >= -exit_z or z <= -stop_z:
-                pos = 0
+                entry_bar = None
         positions[i] = pos
         prev_z = z
 
@@ -266,6 +301,7 @@ def backtest_zscore_mean_reversion(
         "total_pnl_usdt": round(float(aligned["cum_pnl"].iloc[-1]), 2),
         "max_drawdown_usdt": round(float(aligned["drawdown"].min()), 2),
         "mean_hedge_beta": round(float(beta.mean()), 3),
+        "bars_in_market": int((positions != 0).sum()),
     }
     return aligned, summary
 

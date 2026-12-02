@@ -1,0 +1,594 @@
+{
+ "4H": [
+  {
+   "variant": "baseline",
+   "net": 2.68,
+   "worst_dd": -7.45,
+   "trades": 19,
+   "avg_hold": 35.160000000000004,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 1.36,
+     "oos_dd": -1.29,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 11.8
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.15,
+     "oos_dd": -2.56,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 11.8
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 2.37,
+     "oos_dd": -4.16,
+     "oos_trades": 2,
+     "folds": 3,
+     "avg_hold_bars": 33.6
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -1.4,
+     "oos_dd": -3.93,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 48.8
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 0.2,
+     "oos_dd": -7.45,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 69.8
+    }
+   ]
+  },
+  {
+   "variant": "time_cap_5d",
+   "net": -1.4999999999999998,
+   "worst_dd": -3.9,
+   "trades": 21,
+   "avg_hold": 15.4,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 1.36,
+     "oos_dd": -1.29,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 11.8
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.15,
+     "oos_dd": -2.56,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 9.8
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": -3.05,
+     "oos_dd": -3.9,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 13.4
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -2.42,
+     "oos_dd": -3.7,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 20.2
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 2.46,
+     "oos_dd": -2.89,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 21.8
+    }
+   ]
+  },
+  {
+   "variant": "time_cap_10d",
+   "net": 7.93,
+   "worst_dd": -4.28,
+   "trades": 20,
+   "avg_hold": 20.7,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 1.36,
+     "oos_dd": -1.29,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 11.8
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.15,
+     "oos_dd": -2.56,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 11.8
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 1.81,
+     "oos_dd": -4.16,
+     "oos_trades": 2,
+     "folds": 3,
+     "avg_hold_bars": 17.7
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": 0.4,
+     "oos_dd": -3.2,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 29.5
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 4.21,
+     "oos_dd": -4.28,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 32.7
+    }
+   ]
+  },
+  {
+   "variant": "z_band_0.5",
+   "net": 5.08,
+   "worst_dd": -5.03,
+   "trades": 23,
+   "avg_hold": 16.6,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 0.71,
+     "oos_dd": -1.29,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 9.2
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -0.39,
+     "oos_dd": -2.58,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 10.0
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": -0.64,
+     "oos_dd": -1.79,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 8.4
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -0.13,
+     "oos_dd": -3.25,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 28.9
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 5.53,
+     "oos_dd": -5.03,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 26.5
+    }
+   ]
+  },
+  {
+   "variant": "z_band_1.0",
+   "net": 3.34,
+   "worst_dd": -5.03,
+   "trades": 23,
+   "avg_hold": 14.5,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 0.19,
+     "oos_dd": -1.13,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 6.4
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -0.9,
+     "oos_dd": -2.17,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 8.7
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": -0.4,
+     "oos_dd": -1.79,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 6.7
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -1.06,
+     "oos_dd": -3.57,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 27.2
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 5.51,
+     "oos_dd": -5.03,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 23.5
+    }
+   ]
+  },
+  {
+   "variant": "band0.5_cap10d",
+   "net": 7.18,
+   "worst_dd": -2.82,
+   "trades": 23,
+   "avg_hold": 13.0,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 0.71,
+     "oos_dd": -1.29,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 9.2
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -0.39,
+     "oos_dd": -2.58,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 10.0
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": -0.64,
+     "oos_dd": -1.79,
+     "oos_trades": 3,
+     "folds": 3,
+     "avg_hold_bars": 8.4
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": 0.94,
+     "oos_dd": -2.82,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 20.5
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 6.56,
+     "oos_dd": -1.54,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 16.9
+    }
+   ]
+  }
+ ],
+ "1H": [
+  {
+   "variant": "baseline",
+   "net": -2.7199999999999998,
+   "worst_dd": -10.55,
+   "trades": 53,
+   "avg_hold": 89.46000000000001,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": -0.64,
+     "oos_dd": -2.23,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 30.4
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.75,
+     "oos_dd": -4.03,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 30.7
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 2.72,
+     "oos_dd": -6.78,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 84.9
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -1.74,
+     "oos_dd": -4.94,
+     "oos_trades": 9,
+     "folds": 3,
+     "avg_hold_bars": 75.5
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": -3.81,
+     "oos_dd": -10.55,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 225.8
+    }
+   ]
+  },
+  {
+   "variant": "time_cap_5d",
+   "net": -12.57,
+   "worst_dd": -7.63,
+   "trades": 55,
+   "avg_hold": 41.9,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": -0.8,
+     "oos_dd": -2.39,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 30.1
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.75,
+     "oos_dd": -4.03,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 28.5
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": -3.16,
+     "oos_dd": -6.74,
+     "oos_trades": 7,
+     "folds": 3,
+     "avg_hold_bars": 35.4
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -2.87,
+     "oos_dd": -4.94,
+     "oos_trades": 9,
+     "folds": 3,
+     "avg_hold_bars": 44.0
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": -6.49,
+     "oos_dd": -7.63,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 71.5
+    }
+   ]
+  },
+  {
+   "variant": "time_cap_10d",
+   "net": -0.020000000000000018,
+   "worst_dd": -7.44,
+   "trades": 53,
+   "avg_hold": 54.48,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": -0.64,
+     "oos_dd": -2.23,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 30.4
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": 0.75,
+     "oos_dd": -4.03,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 30.7
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 1.74,
+     "oos_dd": -6.78,
+     "oos_trades": 6,
+     "folds": 3,
+     "avg_hold_bars": 48.0
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -0.86,
+     "oos_dd": -4.94,
+     "oos_trades": 9,
+     "folds": 3,
+     "avg_hold_bars": 55.8
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": -1.01,
+     "oos_dd": -7.44,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 107.5
+    }
+   ]
+  },
+  {
+   "variant": "z_band_0.5",
+   "net": 1.79,
+   "worst_dd": -6.06,
+   "trades": 57,
+   "avg_hold": 60.7,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 0.23,
+     "oos_dd": -2.06,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 23.1
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -0.39,
+     "oos_dd": -4.36,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 21.8
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 2.98,
+     "oos_dd": -2.87,
+     "oos_trades": 7,
+     "folds": 3,
+     "avg_hold_bars": 47.4
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -1.14,
+     "oos_dd": -4.59,
+     "oos_trades": 12,
+     "folds": 3,
+     "avg_hold_bars": 63.9
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 0.11,
+     "oos_dd": -6.06,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 147.3
+    }
+   ]
+  },
+  {
+   "variant": "z_band_1.0",
+   "net": 0.7599999999999998,
+   "worst_dd": -5.09,
+   "trades": 58,
+   "avg_hold": 42.68,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": -1.54,
+     "oos_dd": -2.57,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 17.5
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -2.25,
+     "oos_dd": -4.68,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 13.7
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 2.61,
+     "oos_dd": -2.87,
+     "oos_trades": 7,
+     "folds": 3,
+     "avg_hold_bars": 41.6
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -1.48,
+     "oos_dd": -4.95,
+     "oos_trades": 12,
+     "folds": 3,
+     "avg_hold_bars": 54.3
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 3.42,
+     "oos_dd": -5.09,
+     "oos_trades": 5,
+     "folds": 3,
+     "avg_hold_bars": 86.3
+    }
+   ]
+  },
+  {
+   "variant": "band0.5_cap10d",
+   "net": 2.03,
+   "worst_dd": -6.06,
+   "trades": 57,
+   "avg_hold": 41.88,
+   "pairs": [
+    {
+     "pair": "XAU_USDT/SILVER_USDT",
+     "oos_net": 0.23,
+     "oos_dd": -2.06,
+     "oos_trades": 16,
+     "folds": 3,
+     "avg_hold_bars": 23.1
+    },
+    {
+     "pair": "XPT_USDT/XPD_USDT",
+     "oos_net": -0.39,
+     "oos_dd": -4.36,
+     "oos_trades": 18,
+     "folds": 3,
+     "avg_hold_bars": 21.8
+    },
+    {
+     "pair": "XPT_USDT/COPPER_USDT",
+     "oos_net": 2.07,
+     "oos_dd": -2.87,
+     "oos_trades": 7,
+     "folds": 3,
+     "avg_hold_bars": 32.6
+    },
+    {
+     "pair": "XAU_USDT/COPPER_USDT",
+     "oos_net": -0.26,
+     "oos_dd": -4.59,
+     "oos_trades": 12,
+     "folds": 3,
+     "avg_hold_bars": 45.9
+    },
+    {
+     "pair": "SILVER_USDT/COPPER_USDT",
+     "oos_net": 0.38,
+     "oos_dd": -6.06,
+     "oos_trades": 4,
+     "folds": 3,
+     "avg_hold_bars": 86.0
+    }
+   ]
+  }
+ ]
+}
