@@ -12,6 +12,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backtest
+import coint_gate
 import walk_forward as wf
 
 CACHE = os.environ.get("BT_CACHE", "/tmp")
@@ -62,6 +63,15 @@ def main(pairs):
                 best_in = cand
         folds, agg, _ = wf.walk_forward(da, db, **CANDIDATES, **FIXED)
         full = wf.in_sample_best(da, db, **CANDIDATES, **FIXED)
+        full_out, _ = backtest.backtest_zscore_mean_reversion(
+            da, db, lookback=full["lookback"], entry_z=full["entry_z"],
+            exit_z=0.0, stop_z=3.5, notional_per_leg=50.0,
+            require_reversion=True, fee_bps_per_leg=0.0,
+            slippage_bps_per_leg=2.0)
+        gate = coint_gate.evaluate(
+            full_out["spread"].to_numpy(), float(full_out["std"].mean()),
+            float(full_out["hedge_beta"].mean()),
+            adf_stat_fn=backtest.adf_stat)
         rows.append({
             "pair": f"{a}/{b}", "bars": n,
             "ins_net": best_in[0], "ins_params": f"{best_in[1]}/{best_in[2]}",
@@ -70,6 +80,7 @@ def main(pairs):
             "full": f"{full['lookback']}/{full['entry_z']}",
             "full_net": full["summary"]["total_pnl_usdt"],
             "chosen": sorted({f"{f['lookback']}/{f['entry_z']}" for f in folds}),
+            "gate": "PASS" if gate["pass"] else "FAIL",
         })
         print(rows[-1])
 
@@ -80,12 +91,12 @@ def main(pairs):
         "In-sample grid: lookback 30/60/120 × entry 2.0/2.4.",
         "Walk-forward: 90d train / 30d test, grid lookback 30/60/90/120 × entry 1.8/2.0/2.2/2.4.",
         "The already selected pairs XPT/XPD and XAU/SILVER were not re-tested.", "",
-        "| Pair | Bars | Best in-sample (net @ params) | OOS net | OOS DD | OOS trades | Full-sample best | Params chosen by folds |",
-        "|---|---:|---|---:|---:|---:|---|---|",
+        "| Pair | Bars | Best in-sample (net @ params) | Gate | OOS net | OOS DD | OOS trades | Full-sample best | Params chosen by folds |",
+        "|---|---:|---|:---|---:|---:|---|---|",
     ]
     for r in rows:
         lines.append(
-            f"| {r['pair']} | {r['bars']} | {r['ins_net']:.2f} @ {r['ins_params']} | "
+            f"| {r['pair']} | {r['bars']} | {r['ins_net']:.2f} @ {r['ins_params']} | {r['gate']} | "
             f"{r['oos_net']:.2f} | {r['oos_dd']:.2f} | {r['oos_trades']} | "
             f"{r['full']} ({r['full_net']:.2f}) | {', '.join(r['chosen'])} |"
         )

@@ -11,6 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backtest
+import coint_gate
 import walk_forward as wf
 
 CACHE = os.environ.get("BT_CACHE", "/tmp")
@@ -73,6 +74,22 @@ def run(a_symbol, b_symbol, days=180):
     fixed = dict(fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0, require_reversion=True)
     folds, agg, _ = wf.walk_forward(a, b, **candidates, **fixed)
     full = wf.in_sample_best(a, b, **candidates, **fixed)
+    full_out, _ = backtest.backtest_zscore_mean_reversion(
+        a, b, lookback=full["lookback"], entry_z=full["entry_z"], exit_z=0.0,
+        stop_z=3.5, notional_per_leg=50.0, require_reversion=True,
+        fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0)
+    gate = coint_gate.evaluate(
+        full_out["spread"].to_numpy(), float(full_out["std"].mean()),
+        float(full_out["hedge_beta"].mean()), adf_stat_fn=backtest.adf_stat)
+    print("GATE", gate)
+    lines += [
+        '', '## Cointegration pre-gate v1 (screening only)',
+        f"ADF(full) {gate['adf_full']:.2f}, half-life {gate['half_life_bars']:.1f} bars, "
+        f"resid {gate['resid_std_bps']:.1f} bps vs round-trip {gate['roundtrip_cost_bps']:.2f} bps "
+        f"(ratio {gate['resid_cost_ratio']:.1f}). Verdict: {'PASS' if gate['pass'] else 'FAIL'}.",
+    ]
+    if gate["reasons"]:
+        lines += ["Reasons: " + "; ".join(gate["reasons"])]
     lines += [
         '', '## Walk-forward (90d train / 30d test)', '',
         f"OOS net {agg['oos_net']:.2f}, DD {agg['oos_max_dd']:.2f}, "

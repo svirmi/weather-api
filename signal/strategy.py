@@ -22,6 +22,19 @@ DEFAULT_NOTIONAL = 50.0
 
 ADF_5PCT = -2.86
 
+# Turbulence guard: block NEW entries when the trailing residual window is
+# clearly non-stationary. Exits always run. Calibrated 2026-12-02 on 180d of
+# MEXC 4H bars: the three leaders sit below this bar on ~92-95% of trailing
+# windows, so it trims only the most non-reverting episodes. NOTE: this is
+# deliberately far laxer than the -2.86 diagnostic flag (leaders fail that
+# ~85% of trailing windows — gating on it would kill the book).
+GUARD_ADF_MAX = -1.0
+
+
+def guard_blocks_entry(adf_value: float) -> bool:
+    """True when a fresh entry must be suppressed by the turbulence guard."""
+    return math.isfinite(adf_value) and adf_value > GUARD_ADF_MAX
+
 
 def aligned_frame(bars_a: pd.DataFrame, bars_b: pd.DataFrame) -> pd.DataFrame:
     """Align two ask-price bar frames by timestamp."""
@@ -95,6 +108,7 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
         "notional_a": DEFAULT_NOTIONAL, "notional_b": 0.0,
         "entry_z": cfg["entry_z"], "exit_z": cfg["exit_z"], "stop_z": cfg["stop_z"],
         "reason": "insufficient data",
+        "adf_stat": 0.0, "guard_blocked": False,
     }
     aligned = aligned_frame(bars_a, bars_b)
     if len(aligned) < 2 * cfg["lookback"]:
@@ -106,6 +120,21 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
     last = stats.iloc[-1]
     pos = int(positions.iloc[-1])
     beta = float(last["beta"])
+    window = stats["residual"].iloc[-cfg["lookback"]:].to_numpy()
+    adf = adf_stat(window) if (len(window) >= 3 and np.isfinite(window).all()) else math.nan
+    guard_blocked = False
+    if pos != 0 and guard_blocks_entry(adf):
+        prev_pos = int(positions.iloc[-2]) if len(positions) >= 2 else 0
+        if prev_pos == 0:
+            # Fresh entry under a non-reverting window: stay flat, exits unaffected.
+            pos = 0
+            guard_blocked = True
+    if guard_blocked:
+        reason = "cointegration guard: residual non-stationary"
+    elif pos:
+        reason = ""
+    else:
+        reason = "no active signal"
     out.update({
         "ts": int(stats.index[-1]),
         "z": float(last["z"]) if np.isfinite(last["z"]) else 0.0,
@@ -116,7 +145,9 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
         "notional_b": DEFAULT_NOTIONAL * beta,
         "position": pos,
         "state": {1: "LONG_A_SHORT_B", -1: "SHORT_A_LONG_B", 0: "FLAT"}[pos],
-        "reason": "" if pos else "no active signal",
+        "reason": reason,
+        "adf_stat": float(adf) if math.isfinite(adf) else 0.0,
+        "guard_blocked": guard_blocked,
     })
     return out
 

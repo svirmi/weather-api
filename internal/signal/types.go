@@ -34,20 +34,22 @@ const DefaultNotional = 50.0
 
 // Signal is the current state for one pair.
 type Signal struct {
-	Pair      string  `json:"pair"`
-	State     string  `json:"state"`
-	Position  int     `json:"position"`
-	TS        int64   `json:"ts"`
-	Z         float64 `json:"z"`
-	HedgeBeta float64 `json:"hedge_beta"`
-	AskA      float64 `json:"ask_a"`
-	AskB      float64 `json:"ask_b"`
-	NotionalA float64 `json:"notional_a"`
-	NotionalB float64 `json:"notional_b"`
-	EntryZ    float64 `json:"entry_z"`
-	ExitZ     float64 `json:"exit_z"`
-	StopZ     float64 `json:"stop_z"`
-	Reason    string  `json:"reason,omitempty"`
+	Pair         string  `json:"pair"`
+	State        string  `json:"state"`
+	Position     int     `json:"position"`
+	TS           int64   `json:"ts"`
+	Z            float64 `json:"z"`
+	HedgeBeta    float64 `json:"hedge_beta"`
+	AskA         float64 `json:"ask_a"`
+	AskB         float64 `json:"ask_b"`
+	NotionalA    float64 `json:"notional_a"`
+	NotionalB    float64 `json:"notional_b"`
+	EntryZ       float64 `json:"entry_z"`
+	ExitZ        float64 `json:"exit_z"`
+	StopZ        float64 `json:"stop_z"`
+	AdfStat      float64 `json:"adf_stat"`
+	GuardBlocked bool    `json:"guard_blocked"`
+	Reason       string  `json:"reason,omitempty"`
 }
 
 // Response is the /api/v1/signals payload.

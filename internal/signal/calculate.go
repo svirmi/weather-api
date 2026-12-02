@@ -145,10 +145,12 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	var prevZ float64 = math.NaN()
 	var prevT int64 = -1
 	const barStep = int64(14400) // 4H bars: entries need consecutive finite bars
+	prevPosBeforeLast := 0
 	for _, p := range zseries {
 		if !isFinite(p.z) {
 			continue
 		}
+		prevPosBeforeLast = pos
 		pos, prevZ, prevT = stepState(pos, prevZ, prevT, int64(p.t), p.z, cfg, barStep)
 	}
 
@@ -160,6 +162,19 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	sig.AskB = last.askB
 	sig.NotionalA = DefaultNotional
 	sig.NotionalB = DefaultNotional * last.beta
+	// Turbulence guard: suppress fresh entries on non-reverting windows.
+	if cfg.Lookback <= len(resid) {
+		trailing := resid[len(resid)-cfg.Lookback:]
+		if adf := adfStat(trailing); guardBlocksEntry(adf) {
+			sig.AdfStat = adf
+			if pos != 0 && prevPosBeforeLast == 0 {
+				pos = 0
+				sig.GuardBlocked = true
+			}
+		} else if isFinite(adf) {
+			sig.AdfStat = adf
+		}
+	}
 	sig.Position = pos
 	switch pos {
 	case 1:
@@ -168,9 +183,64 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 		sig.State = "SHORT_A_LONG_B"
 	default:
 		sig.State = "FLAT"
-		sig.Reason = "no active signal"
+		if sig.GuardBlocked {
+			sig.Reason = "cointegration guard: residual non-stationary"
+		} else {
+			sig.Reason = "no active signal"
+		}
 	}
 	return sig
+}
+
+// GuardADFMax is the turbulence-guard bar: fresh entries are suppressed when
+// the trailing residual window's ADF stat exceeds it (clearly
+// non-stationary). Exits always run. Calibrated 2026-12-02: the leaders sit
+// below it on ~92-95% of trailing windows. Deliberately far laxer than the
+// -2.86 diagnostic flag (leaders fail that ~85% of trailing windows).
+const GuardADFMax = -1.0
+
+func guardBlocksEntry(adf float64) bool {
+	return isFinite(adf) && adf > GuardADFMax
+}
+
+// adfStat is the simplified ADF t-stat on a residual window (one lag plus
+// constant), mirroring the Python engine and research backtest.
+func adfStat(res []float64) float64 {
+	if len(res) < 4 {
+		return math.NaN()
+	}
+	for _, v := range res {
+		if !isFinite(v) {
+			return math.NaN()
+		}
+	}
+	x, y := res[:len(res)-1], res[1:]
+	mx, my := mean(x), mean(y)
+	sxx, sxy := 0.0, 0.0
+	for i := range x {
+		dx := x[i] - mx
+		sxx += dx * dx
+		sxy += dx * (y[i] - my)
+	}
+	if sxx == 0 {
+		return math.NaN()
+	}
+	slope := sxy / sxx
+	intercept := my - slope*mx
+	var sse float64
+	for i := range x {
+		e := y[i] - (intercept + slope*x[i])
+		sse += e * e
+	}
+	dof := float64(len(y) - 2)
+	if dof < 1 {
+		dof = 1
+	}
+	se := math.Sqrt((sse / dof) / sxx)
+	if se <= 0 || !isFinite(se) {
+		return math.NaN()
+	}
+	return (slope - 1) / se
 }
 
 // stepState advances the position state machine for one finite z value.
