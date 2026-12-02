@@ -6,6 +6,26 @@ import requests
 
 BASE_URL = "https://contract.mexc.com"
 
+ADF_5PCT = -2.86
+
+
+def adf_stat(residual: np.ndarray) -> float:
+    """Simplified ADF t-stat on residual with one lag and constant."""
+    import math
+
+    x, y = residual[:-1], residual[1:]
+    if len(x) < 3:
+        return math.nan
+    X = np.column_stack([np.ones(len(x)), x])
+    coeffs, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
+    err = y - X @ coeffs
+    sigma2 = float(err @ err) / max(1, len(y) - 2)
+    var_x = float(((x - x.mean()) ** 2).sum())
+    if var_x <= 0:
+        return math.nan
+    se = math.sqrt(sigma2 / var_x)
+    return float((coeffs[1] - 1) / se) if se > 0 else math.nan
+
 
 def fetch_mexc_klines(
     symbol: str,
@@ -198,6 +218,7 @@ def backtest_zscore_mean_reversion(
     exit_band: float = 0.5,
     max_hold_bars: int = 0,
     spread_mode: str = "log",
+    entry_gates: tuple = (),
 ) -> tuple[pd.DataFrame, dict]:
     """
     Mean-reversion backtest on the rolling OLS residual of log(A) on log(B).
@@ -214,6 +235,11 @@ def backtest_zscore_mean_reversion(
     Spread basis:
       log — OLS on log prices (default, validated);
       raw — OLS on plain prices instead of logs.
+
+    Entry gates (all must pass; applied at the entry bar only):
+      "adf" — residual ADF t-stat over the lookback window < -2.86
+      "vol" — current residual std at/below its trailing median (skip
+      top-half volatility regimes).
     """
     if exit_mode not in ("z_zero", "z_band", "time"):
         raise ValueError(f"unknown exit_mode: {exit_mode}")
@@ -241,6 +267,16 @@ def backtest_zscore_mean_reversion(
     aligned["std"] = std
     aligned["z_score"] = (residual - mean) / std
 
+    resid_vals = aligned["spread"].to_numpy()
+    adf_vals = np.full(len(aligned), np.nan)
+    if "adf" in entry_gates:
+        for i in range(lookback, len(aligned)):
+            window = resid_vals[i - lookback + 1:i + 1]
+            if np.isfinite(window).all():
+                adf_vals[i] = adf_stat(window)
+    std_vals = aligned["std"].to_numpy()
+    std_med = pd.Series(std_vals).rolling(60, min_periods=20).median().to_numpy()
+
     z_vals = aligned["z_score"].to_numpy()
     positions = np.zeros(len(aligned), dtype=int)
     pos = 0
@@ -259,9 +295,17 @@ def backtest_zscore_mean_reversion(
             continue
         crossing_back = np.isfinite(prev_z)
         if pos == 0:
-            if z >= entry_z and (not require_reversion or (crossing_back and z < prev_z)):
+            gated = False
+            if "adf" in entry_gates and not (
+                    np.isfinite(adf_vals[i]) and adf_vals[i] < ADF_5PCT):
+                gated = True
+            if "vol" in entry_gates and not (
+                    np.isfinite(std_vals[i]) and np.isfinite(std_med[i])
+                    and std_vals[i] <= std_med[i]):
+                gated = True
+            if z >= entry_z and (not require_reversion or (crossing_back and z < prev_z)) and not gated:
                 pos = -1
-            elif z <= -entry_z and (not require_reversion or (crossing_back and z > prev_z)):
+            elif z <= -entry_z and (not require_reversion or (crossing_back and z > prev_z)) and not gated:
                 pos = 1
             if pos != 0:
                 entry_bar = i
