@@ -20,9 +20,13 @@ import backtest
 
 CACHE = os.environ.get("BT_CACHE", "/tmp")
 HORIZON_START = datetime.date(2026, 12, 3)
-HORIZON_END = datetime.date(2027, 3, 3)
+HORIZON_END = datetime.date.fromisoformat(os.environ.get("SIM_END", "2027-03-03"))
 N_PATHS = 20000
 SEED = 7
+BANKROLL = 350.0       # operating balance the sim assumes
+RATCHET_STEP = 25.0    # +$25 cumulative profit -> +$10 notional
+RATCHET_UNIT = 10.0
+RATCHET_CAP = 100.0
 
 # a, b, lb, entry, live_date, binance_trades, binance_months
 PAIRS = [
@@ -61,6 +65,10 @@ def main():
     rows = []
     port_paths = np.zeros(N_PATHS)
     port_min = np.zeros(N_PATHS)
+    port_prop = np.zeros(N_PATHS)    # proportional reinvest, equity-scaled
+    port_prop_min = np.zeros(N_PATHS)
+    port_rat = np.zeros(N_PATHS)     # ratchet up-only, cap $100
+    port_rat_min = np.zeros(N_PATHS)
     for a, b, lb, entry, live, bin_n, bin_mo in PAIRS:
         da, db = load(a), load(b)
         idx = da.index.intersection(db.index).sort_values()
@@ -76,6 +84,11 @@ def main():
         counts = rng.poisson(lam, N_PATHS)
         paths = np.zeros(N_PATHS)
         mins = np.zeros(N_PATHS)
+        ppaths = np.zeros(N_PATHS)   # proportional, per-pair equity slice
+        pmins = np.zeros(N_PATHS)
+        rpaths = np.zeros(N_PATHS)   # ratchet, per-pair slice
+        rmins = np.zeros(N_PATHS)
+        slice0 = BANKROLL / 3.0
         for i in range(N_PATHS):
             n = counts[i]
             if n and len(tr):
@@ -83,8 +96,30 @@ def main():
                 rng.shuffle(samp)
                 paths[i] = samp.sum()
                 mins[i] = np.minimum(0.0, np.cumsum(samp).min())
+                eq = slice0
+                cum = 0.0
+                for t in samp:
+                    scale = eq / slice0
+                    g = t * scale
+                    eq += g
+                    cum = min(cum, eq - slice0)
+                ppaths[i] = eq - slice0
+                pmins[i] = cum
+                eq, cum, level = slice0, 0.0, 50.0
+                for t in samp:
+                    g = t * level / 50.0
+                    eq += g
+                    cum = min(cum, eq - slice0)
+                    while eq - slice0 >= (level - 50.0) / RATCHET_UNIT * RATCHET_STEP + RATCHET_STEP and level < RATCHET_CAP:
+                        level += RATCHET_UNIT
+                rpaths[i] = eq - slice0
+                rmins[i] = cum
         port_paths += paths
         port_min += mins  # conservative: DDs overlap
+        port_prop += ppaths
+        port_prop_min += pmins
+        port_rat += rpaths
+        port_rat_min += rmins
         rows.append((f"{a}/{b}", len(tr), tr.mean() if len(tr) else 0.0,
                      tr.std(ddof=1) if len(tr) > 1 else 0.0, pace, active_mo,
                      paths.mean(), np.median(paths),
@@ -95,10 +130,15 @@ def main():
               f"pace={r[4]:.2f}/mo active={r[5]:.1f}mo -> E={r[6]:+.2f} med={r[7]:+.2f} "
               f"p10={r[8]:+.2f} p90={r[9]:+.2f} P(loss)={r[10]:.0%} DD95={r[11]:+.2f}",
               flush=True)
-    print(f"PORTFOLIO: E={port_paths.mean():+.2f} med={np.median(port_paths):+.2f} "
+    print(f"PORTFOLIO fixed: E={port_paths.mean():+.2f} med={np.median(port_paths):+.2f} "
           f"p10={np.quantile(port_paths, 0.10):+.2f} p90={np.quantile(port_paths, 0.90):+.2f} "
           f"P(loss)={(port_paths < 0).mean():.0%} DD95={np.quantile(port_min, 0.05):+.2f} "
           f"over {horizon_days}d", flush=True)
+    for tag, pp, pm in (("proportional", port_prop, port_prop_min),
+                        ("ratchet-cap100", port_rat, port_rat_min)):
+        print(f"PORTFOLIO {tag}: E={pp.mean():+.2f} med={np.median(pp):+.2f} "
+              f"p10={np.quantile(pp, 0.10):+.2f} p90={np.quantile(pp, 0.90):+.2f} "
+              f"P(loss)={(pp < 0).mean():.0%} DD95={np.quantile(pm, 0.05):+.2f}", flush=True)
     lines = ["# 3-month forward simulation ($50/trade fixed, neutral-optimistic, 2026-12-03 -> 2027-03-03)",
              "", "Resampled completed-trade nets from MEXC 180d at live configs; counts ~ Poisson(active_months x pace), "
              "pace = mean of MEXC-180d and Binance-365d rates. 20k paths. No compounding, costs = 2bps slip (fees extra, small). "
@@ -114,6 +154,12 @@ def main():
               f"| **Portfolio @50% haircut** | | | | | **{0.5 * port_paths.mean():+.2f}** | "
               f"**{0.5 * np.median(port_paths):+.2f}** | **{0.5 * np.quantile(port_paths, 0.10):+.2f}** | "
               f"**{0.5 * np.quantile(port_paths, 0.90):+.2f}** | — | **{0.5 * np.quantile(port_min, 0.05):+.2f}** |",
+              f"| **Reinvest proportional** | | | | | **{port_prop.mean():+.2f}** | **{np.median(port_prop):+.2f}** | "
+              f"**{np.quantile(port_prop, 0.10):+.2f}** | **{np.quantile(port_prop, 0.90):+.2f}** | "
+              f"**{(port_prop < 0).mean():.0%}** | **{np.quantile(port_prop_min, 0.05):+.2f}** |",
+              f"| **Reinvest ratchet $50->$100** | | | | | **{port_rat.mean():+.2f}** | **{np.median(port_rat):+.2f}** | "
+              f"**{np.quantile(port_rat, 0.10):+.2f}** | **{np.quantile(port_rat, 0.90):+.2f}** | "
+              f"**{(port_rat < 0).mean():.0%}** | **{np.quantile(port_rat_min, 0.05):+.2f}** |",
               "",
               "Caveats: OP/AVAX P(loss)=0% is a resampling artifact — its 2-trade MEXC history "
               "contains no losers, but Binance history (DD -12 on +18.8 net) proves they exist; "
