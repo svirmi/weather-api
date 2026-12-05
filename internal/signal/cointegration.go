@@ -7,6 +7,12 @@ import (
 
 // Cointegration is a realtime diagnostic for one pair, computed from the same
 // cached 4H bars used by the signal state machine.
+//
+// ResidTStat is a t-statistic from a one-lag AR(1) fit on the residual
+// (r_t = c + phi*r_{t-1}), i.e. (phi-1)/se(phi). It is NOT an augmented
+// Dickey-Fuller statistic: it has no lagged difference terms, no trend term and
+// no lag selection, so the Dickey-Fuller critical values do not apply to it.
+// Treat it as an ordinal turbulence score only.
 type Cointegration struct {
 	Pair       string  `json:"pair"`
 	From       int64   `json:"from"`
@@ -19,9 +25,11 @@ type Cointegration struct {
 	Corr       float64 `json:"correlation"`
 	AR1        float64 `json:"ar1"`
 	HalfLife   float64 `json:"half_life_bars"`
-	ADFStat    float64 `json:"adf_stat"`
-	Stationary bool    `json:"stationary"`
-	Reason     string  `json:"reason,omitempty"`
+	ResidTStat float64 `json:"resid_tstat"`
+	// Deprecated: retained so existing dashboards keep rendering. Use
+	// ResidTStat; the name "adf" claimed a rigor this estimator does not have.
+	ADFStat float64 `json:"adf_stat"`
+	Reason  string  `json:"reason,omitempty"`
 }
 
 // Diagnose computes rolling OLS/cointegration diagnostics for one pair.
@@ -145,8 +153,9 @@ func Diagnose(cfg PairConfig, barsA, barsB []Bar) Cointegration {
 		}
 		se := math.Sqrt((varRes / float64(len(x)-2)) / varX)
 		if se > 0 {
-			out.ADFStat = (ar1 - 1) / se
-			out.Stationary = out.ADFStat < -2.86 && ar1 < 1
+			tstat := (ar1 - 1) / se
+			out.ResidTStat = tstat
+			out.ADFStat = tstat // deprecated alias
 		}
 	}
 	out.Reason = ""

@@ -79,6 +79,9 @@ type Client struct {
 	minute time.Time
 	weight int64
 	bans   atomic.Int64
+	// lastPauseLog throttles the repeated "paused" warnings so a long 418 ban
+	// does not flood the log at the poll rate.
+	lastPauseLog time.Time
 }
 
 func NewClient(baseURL string, timeout time.Duration, reg *ops.Registry, log *slog.Logger) *Client {
@@ -104,6 +107,30 @@ func (c *Client) Paused() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return time.Now().Before(c.pause)
+}
+
+// reserve is the single admission point for a request: it checks the pause and
+// charges weight under one lock hold, so two goroutines cannot both pass the
+// pause check (the old Paused-then-countWeight pair was a TOCTOU).
+func (c *Client) reserve(now time.Time, weight int, symbol string) error {
+	c.mu.Lock()
+	if now.Before(c.pause) {
+		remaining := time.Until(c.pause)
+		// Throttle to one warning a minute: at a 1 Hz poll a long ban would
+		// otherwise emit thousands of identical lines.
+		logIt := now.Sub(c.lastPauseLog) >= time.Minute
+		if logIt {
+			c.lastPauseLog = now
+		}
+		c.mu.Unlock()
+		if logIt {
+			c.log.Warn("request skipped: IP ban pause active", "remaining", remaining.String(), "symbol", symbol)
+		}
+		return &APIError{Kind: KindPaused, Symbol: symbol}
+	}
+	c.countWeight(now, weight)
+	c.mu.Unlock()
+	return nil
 }
 
 func (c *Client) PauseUntil() time.Time {
@@ -134,14 +161,10 @@ func (c *Client) countWeight(now time.Time, weight int) {
 // non-symbol endpoints; it is only used as a metric label.
 func (c *Client) Get(ctx context.Context, symbol, path string, weight int) ([]byte, error) {
 	now := time.Now()
-	if c.Paused() {
-		err := &APIError{Kind: KindPaused, Symbol: symbol}
+	if err := c.reserve(now, weight, symbol); err != nil {
 		c.reg.Counter("api_errors_total", map[string]string{"symbol": symbol, "kind": string(KindPaused)}).Inc()
 		return nil, err
 	}
-	c.mu.Lock()
-	c.countWeight(now, weight)
-	c.mu.Unlock()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
@@ -174,6 +197,7 @@ func (c *Client) Get(ctx context.Context, symbol, path string, weight int) ([]by
 		c.bans.Add(1)
 		c.reg.Counter("api_bans_total", nil).Inc()
 		c.reg.Counter("api_errors_total", map[string]string{"symbol": symbol, "kind": string(KindBan)}).Inc()
+		c.reg.Gauge("pause_until_unix", nil).Set(c.pause.Unix())
 		c.log.Warn("IP ban received; pausing all symbols", "status", resp.StatusCode, "retry_after", d.String())
 		return nil, &APIError{Kind: KindBan, Symbol: symbol, Status: resp.StatusCode, Err: fmt.Errorf("banned for %s", d)}
 	}

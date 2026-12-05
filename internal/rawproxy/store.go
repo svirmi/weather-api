@@ -144,13 +144,34 @@ WHERE i.inhparent = 'book_l1'::regclass
   AND c.relname ~ '^book_l1_[0-9]{8}$'
 `
 
-// Store is the read-only database side of the proxy.
+// Store is the read-only database side of the proxy. RetentionDays and
+// PartitionAheadDays are supplied by the caller so the proxy and the collector
+// can never disagree about when a partition is "aged" or whether the future
+// window is complete.
 type Store struct {
-	Pool *pgxpool.Pool
+	Pool          *pgxpool.Pool
+	RetentionDays int
+	AheadDays     int
 }
 
-// NewStore wraps a pgx pool.
-func NewStore(pool *pgxpool.Pool) *Store { return &Store{Pool: pool} }
+// NewStore wraps a pgx pool, using the package defaults for retention and the
+// partition-ahead window. Prefer NewStoreWithPolicy in the collector so the
+// proxy inherits the collector's loaded configuration.
+func NewStore(pool *pgxpool.Pool) *Store {
+	return NewStoreWithPolicy(pool, DefaultRetentionDays, DefaultPartitionAheadDays)
+}
+
+// NewStoreWithPolicy wraps a pgx pool with explicit retention policy. Values
+// below 1 fall back to the package defaults.
+func NewStoreWithPolicy(pool *pgxpool.Pool, retentionDays, aheadDays int) *Store {
+	if retentionDays < 1 {
+		retentionDays = DefaultRetentionDays
+	}
+	if aheadDays < 0 {
+		aheadDays = DefaultPartitionAheadDays
+	}
+	return &Store{Pool: pool, RetentionDays: retentionDays, AheadDays: aheadDays}
+}
 
 // RowsArgs builds the positional arguments for the rows queries.
 func RowsArgs(q Query) []any {
@@ -355,7 +376,7 @@ func (s *Store) Stats(ctx context.Context, q Query) (Stats, error) {
 
 	now := time.Now().UTC()
 	today := now.Truncate(24 * time.Hour)
-	cutoff := now.AddDate(0, 0, -RetentionDays).Truncate(24 * time.Hour)
+	cutoff := now.AddDate(0, 0, -s.RetentionDays).Truncate(24 * time.Hour)
 	for _, name := range names {
 		day, err := time.Parse("20060102", strings.TrimPrefix(name, "book_l1_"))
 		if err != nil {
@@ -368,7 +389,7 @@ func (s *Store) Stats(ctx context.Context, q Query) (Stats, error) {
 			out.AgedPartitions = append(out.AgedPartitions, name)
 		}
 	}
-	out.FutureOK = out.FuturePartitions >= PartitionAheadDays
+	out.FutureOK = out.FuturePartitions >= s.AheadDays
 	return out, nil
 }
 

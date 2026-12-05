@@ -14,6 +14,18 @@ import (
 	"metals-collector/internal/ops"
 )
 
+// observeStaleMS is the fixed band for the stale_ticks_total counter. It is
+// observe-only: counting never deletes data. Enforcement (dropping) uses the
+// separately configured SKEW_MAX_MS and only when it is positive.
+const observeStaleMS = 250
+
+func absMS(ms int64) int64 {
+	if ms < 0 {
+		return -ms
+	}
+	return ms
+}
+
 // Coordinator fans out one request per symbol from a single cycle boundary.
 type Coordinator struct {
 	cfg    *config.Config
@@ -79,6 +91,12 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 	}
 	_ = g.Wait()
 
+	c.publish(results, errs, doneAt, ts)
+}
+
+// publish validates a cycle's legs and emits accepted rows. It is separate from
+// cycle so the staleness and ban policies are testable without HTTP.
+func (c *Coordinator) publish(results []*binance.BookTicker, errs []error, doneAt []time.Time, ts time.Time) {
 	// Bans are IP-scoped: if any leg was banned, publish nothing for this
 	// cycle rather than emitting a misleadingly incomplete set.
 	for _, err := range errs {
@@ -91,8 +109,9 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 	var minMS, maxMS int64
 	haveTimes := false
 	var firstDone, lastDone time.Time
+	skewLimit := time.Duration(c.cfg.SkewMaxMS) * time.Millisecond
 	for i, bt := range results {
-		if !doneAt[i].IsZero() {
+		if i < len(doneAt) && !doneAt[i].IsZero() {
 			if firstDone.IsZero() || doneAt[i].Before(firstDone) {
 				firstDone = doneAt[i]
 			}
@@ -100,8 +119,26 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 				lastDone = doneAt[i]
 			}
 		}
-		if bt == nil || errs[i] != nil {
+		if bt == nil || (i < len(errs) && errs[i] != nil) {
 			continue
+		}
+		// Staleness is observed on every leg and enforced only when configured.
+		// SKEW_MAX_MS=0 (the default) counts stale legs in stale_ticks_total
+		// without deleting data, so the drop threshold can be calibrated from
+		// measured drift first. Dropping at ingest deletes the raw row for
+		// every consumer (4H bars, backtests, T9 coverage), while the
+		// downstream spread join already tolerates a missing leg via INNER
+		// JOIN — so enforcement must stay opt-in until the threshold is
+		// proven against live drift (sub-second staleness is routine: XPT/XPD
+		// exceed 250 ms on ~44% of cycles, XAU on ~13%).
+		drift := ts.UnixMilli() - bt.TimeMS
+		if absMS(drift) > observeStaleMS {
+			c.reg.Counter("stale_ticks_total", map[string]string{"symbol": bt.Symbol}).Inc()
+			if skewLimit > 0 && absMS(drift) > skewLimit.Milliseconds() {
+				c.log.Warn("stale leg dropped", "symbol", bt.Symbol, "drift_ms", drift, "limit_ms", skewLimit.Milliseconds())
+				continue
+			}
+			c.log.Debug("stale leg observed (gate disabled, row kept)", "symbol", bt.Symbol, "drift_ms", drift)
 		}
 		row := model.Row{
 			TS:       ts,

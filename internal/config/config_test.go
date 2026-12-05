@@ -3,12 +3,30 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWeightBudget(t *testing.T) {
-	c := &Config{Symbols: []string{"a", "b", "c", "d"}}
+	// Default 1 s poll: 4 symbols x 2 weight x 60 polls + 1 (time) + 5 (schedule).
+	c := &Config{Symbols: []string{"a", "b", "c", "d"}, PollInterval: time.Second}
 	if got := c.WeightBudget(); got != 486 {
 		t.Fatalf("WeightBudget = %d, want 486", got)
+	}
+}
+
+// A sub-second poll doubles or quadruples the real request weight. The budget
+// must follow the interval, otherwise AssertStartup approves a rate the
+// exchange will ban for.
+func TestWeightBudgetScalesWithPollInterval(t *testing.T) {
+	c := &Config{Symbols: []string{"a", "b"}, PollInterval: 500 * time.Millisecond}
+	// 2 symbols x 2 weight x 120 polls + 1 + 5.
+	if got := c.WeightBudget(); got != 486 {
+		t.Fatalf("500ms WeightBudget = %d, want 486", got)
+	}
+	c.PollInterval = 250 * time.Millisecond
+	// 2 symbols x 2 weight x 240 polls + 1 + 5.
+	if got := c.WeightBudget(); got != 966 {
+		t.Fatalf("250ms WeightBudget = %d, want 966", got)
 	}
 }
 

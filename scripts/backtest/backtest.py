@@ -27,6 +27,30 @@ def adf_stat(residual: np.ndarray) -> float:
     return float((coeffs[1] - 1) / se) if se > 0 else math.nan
 
 
+def _get_with_retry(url: str, params: dict, attempts: int = 4, timeout: int = 15):
+    """GET with bounded exponential backoff on 429/5xx/transport errors.
+
+    The previous loop slept and continued on a 429 but fell through to
+    resp.json() on the fourth attempt, and treated any 5xx as fatal. A retries
+    budget that is exhausted should raise, not return a half-read body.
+    """
+    last: Exception | None = None
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(min(0.5 * (2 ** (attempt - 1)), 8.0))
+        try:
+            resp = requests.get(url, params=params, timeout=timeout)
+        except requests.RequestException as exc:
+            last = exc
+            continue
+        if resp.status_code == 429 or resp.status_code >= 500:
+            last = requests.HTTPError(f"{resp.status_code} for {url}")
+            continue
+        resp.raise_for_status()
+        return resp
+    raise last if last is not None else RuntimeError(f"GET {url} failed")
+
+
 def fetch_mexc_klines(
     symbol: str,
     days_back: int = 180,
@@ -51,18 +75,9 @@ def fetch_mexc_klines(
             "end": cursor_end,
         }
 
-        for attempt in range(4):
-            try:
-                resp = requests.get(url, params=params, timeout=15)
-                if resp.status_code == 429 and attempt < 3:
-                    time.sleep(0.5 * (attempt + 1))
-                    continue
-                resp.raise_for_status()
-                break
-            except requests.RequestException:
-                if attempt == 3:
-                    raise
-                time.sleep(0.5 * (attempt + 1))
+        # _get_with_retry owns the retry budget; nesting it inside another loop
+        # turned 4 attempts into 16 with a re-sleep at each level.
+        resp = _get_with_retry(url, params)
         payload = resp.json()
         if not payload.get("success", False):
             raise ValueError(

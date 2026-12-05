@@ -74,7 +74,7 @@ func Load(requireDSN bool) (*Config, error) {
 	if c.PartitionAheadDays, err = envInt("PARTITION_AHEAD_DAYS", 7); err != nil {
 		errs = append(errs, err.Error())
 	}
-	if c.SkewMaxMS, err = envInt("SKEW_MAX_MS", 250); err != nil {
+	if c.SkewMaxMS, err = envInt("SKEW_MAX_MS", 0); err != nil {
 		errs = append(errs, err.Error())
 	}
 	if len(errs) > 0 {
@@ -128,11 +128,20 @@ func (c *Config) Validate(requireDSN bool) error {
 	return nil
 }
 
-// WeightBudget is the worst-case request weight per minute: N concurrent
-// bookTicker calls (weight 2) every second, plus /time (1) and the hourly
-// tradingSchedule (5) charged in the same minute.
+// WeightBudget is the worst-case request weight per minute for the configured
+// poll interval: N concurrent bookTicker calls (weight 2) at POLL_INTERVAL_MS,
+// plus /time (1) and the hourly tradingSchedule (5). It must scale with the
+// poll rate, otherwise a sub-second interval silently exceeds the budget
+// AssertStartup validates against.
 func (c *Config) WeightBudget() int {
-	return len(c.Symbols)*2*60 + 1 + 5
+	pollsPerMinute := 60
+	if c.PollInterval > 0 {
+		pollsPerMinute = int(time.Minute / c.PollInterval)
+	}
+	if pollsPerMinute < 1 {
+		pollsPerMinute = 1
+	}
+	return len(c.Symbols)*2*pollsPerMinute + 1 + 5
 }
 
 func splitSymbols(s string) []string {

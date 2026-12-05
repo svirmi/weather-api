@@ -70,7 +70,7 @@ def run(a_symbol, b_symbol, days=180):
     ):
         lines.append(f"| {k} | {diag.get(k)} |")
 
-    candidates = dict(lookbacks=(30, 60, 90, 120), entries=(1.8, 2.0, 2.2, 2.4))
+    candidates = dict(lookbacks=wf.LOOKBACKS, entries=wf.ENTRIES)
     fixed = dict(fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0, require_reversion=True)
     folds, agg, _ = wf.walk_forward(a, b, **candidates, **fixed)
     full = wf.in_sample_best(a, b, **candidates, **fixed)

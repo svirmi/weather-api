@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# T1–T8 driver for the pilot test matrix in binance-metals-docs/DEV_PLAN.md.
+# T1–T8 plus the T10 contention drill for the pilot test matrix in
+# docs/DEV_PLAN.md. T9 is the 24 h live pilot and is not driven from here.
 # Usage: VERIFY_WINDOW_SEC=60 DB_OUTAGE_SEC=45 ./scripts/test.sh
 set -uo pipefail
 
@@ -67,9 +68,10 @@ else
   record T2 0 "$(grep -E 'FAIL' /tmp/metals-t2.log | tr '\n' ';' | head -c 400)"
 fi
 
-# ---- T9: API contention drill ---------------------------------------------
+# ---- T10: API contention drill ---------------------------------------------
 # The data APIs use a 2-connection pool; hammering /stats must not starve the
-# writer and start dropping ticks.
+# writer and start dropping ticks. This is T10, not T9: T9 is the 24 h live
+# pilot.
 for _ in $(seq 1 8); do
   (for _ in $(seq 1 40); do
      curl -fsS --max-time 12 http://127.0.0.1:9090/api/v1/stats >/dev/null 2>&1 || true
@@ -80,7 +82,7 @@ wait
 dropped_drill="$(mget dropped_ticks_total)"
 ok=0
 awk -v d="${dropped_drill:-0}" 'BEGIN {exit !(d==0)}' && ok=1
-record T9 "$ok" "dropped=${dropped_drill:-0} after 320 concurrent /stats calls"
+record T10 "$ok" "dropped=${dropped_drill:-0} after 320 concurrent /stats calls"
 
 # ---- T3: fault scenarios --------------------------------------------------
 for scenario in ban429 ban418 missing garbage timeout stale; do
@@ -163,7 +165,7 @@ EXT_SYMBOLS="$BASE_SYMBOLS,XCUUSDT"
 bring_up normal "$EXT_SYMBOLS"
 sleep $((WINDOW + 10))
 if verify "$CHECK_WINDOW" >/tmp/metals-t8.log 2>&1; then
-  record T8 1 "5th symbol present; budget assertion passed"
+  record T8 1 "7th symbol present; budget assertion passed"
 else
   record T8 0 "$(grep -E 'FAIL' /tmp/metals-t8.log | tr '\n' ';' | head -c 400)"
 fi

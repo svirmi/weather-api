@@ -1,0 +1,29 @@
+# Build context exclusions. Without this the Dockerfile's `COPY . .` shipped
+# the local git history, the Python research scripts, cached CSVs and the 2 MB
+# design PDF into the builder, making every build slower and leaking the
+# repository history into an intermediate layer.
+#
+# NOTE: `signal/` and `tools/` are intentionally NOT excluded. The collector
+# image embeds tools/spread-view (go:embed via the tools/spread-view import)
+# and the signal-engine image is built entirely from signal/ — excluding
+# either breaks its Docker build (verified: both builds fail without them).
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/*.pyo
+*.csv
+*.parquet
+*.duckdb
+*.sqlite
+*.db
+docs/
+scripts/
+*.md
+!RUNBOOK.md
+docker-compose*.yml
+northflank.json
+.env
+.env.*
+*.log
+.DS_Store

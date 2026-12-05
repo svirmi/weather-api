@@ -165,7 +165,7 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	// Turbulence guard: suppress fresh entries on non-reverting windows.
 	if cfg.Lookback <= len(resid) {
 		trailing := resid[len(resid)-cfg.Lookback:]
-		if adf := adfStat(trailing); guardBlocksEntry(adf) {
+		if adf := residTStat(trailing); guardBlocksEntry(adf) {
 			sig.AdfStat = adf
 			if pos != 0 && prevPosBeforeLast == 0 {
 				pos = 0
@@ -192,20 +192,31 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	return sig
 }
 
-// GuardADFMax is the turbulence-guard bar: fresh entries are suppressed when
-// the trailing residual window's ADF stat exceeds it (clearly
-// non-stationary). Exits always run. Calibrated 2026-12-02: the leaders sit
-// below it on ~92-95% of trailing windows. Deliberately far laxer than the
-// -2.86 diagnostic flag (leaders fail that ~85% of trailing windows).
-const GuardADFMax = -1.0
+// GuardResidTStatMax is the turbulence guard: fresh entries are suppressed when
+// the trailing residual t-stat exceeds it.
+//
+// This is a tuned heuristic, not a stationarity test. The threshold was fitted
+// on the same sample used to select the pairs, so it must not be read as
+// "residual is stationary" — the repo's own test (guard_test.go) asserts that
+// the diagnostic -2.86 bar is failed by these same leaders ~85% of the time,
+// while this laxer bar passes ~92-95%. It is a cooldown gate, not evidence.
+// Exits always run.
+const GuardResidTStatMax = -1.0
 
-func guardBlocksEntry(adf float64) bool {
-	return isFinite(adf) && adf > GuardADFMax
+// Deprecated: the value named it an ADF statistic. Kept for callers that
+// reference it; behaviour is identical to GuardResidTStatMax.
+const GuardADFMax = GuardResidTStatMax
+
+func guardBlocksEntry(tstat float64) bool {
+	return isFinite(tstat) && tstat > GuardResidTStatMax
 }
 
-// adfStat is the simplified ADF t-stat on a residual window (one lag plus
-// constant), mirroring the Python engine and research backtest.
-func adfStat(res []float64) float64 {
+// residTStat is the one-lag residual t-statistic (slope-1)/se from a regression
+// of r_t on r_{t-1}. It mirrors the Python engine and research backtest, but it
+// is not an augmented Dickey-Fuller test: no lagged differences, no trend, no
+// lag selection, so Dickey-Fuller critical values do not apply. Callers must
+// treat it as an ordinal score.
+func residTStat(res []float64) float64 {
 	if len(res) < 4 {
 		return math.NaN()
 	}

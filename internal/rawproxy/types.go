@@ -15,9 +15,12 @@ const (
 	DefaultRows  = 1000
 	QueryTimeout = 10 * time.Second
 
-	// T9 defaults, kept here so /stats needs no extra configuration.
-	PartitionAheadDays = 7
-	RetentionDays      = 45
+	// T9 defaults, used only when the caller does not supply the collector's
+	// own values. They must match the config package defaults: a mismatch
+	// makes /stats report healthy partitions as "aged" and fails
+	// health_check.sh / t9_build.sh on a working system.
+	DefaultPartitionAheadDays = 7
+	DefaultRetentionDays      = 60
 )
 
 // Symbols is the allow-list of queryable symbols.

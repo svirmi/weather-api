@@ -1,7 +1,7 @@
 # metals-collector
 
 Binance USDT-M futures L1 bid/ask collector (pilot v1.0). See
-`binance-metals-docs/DEV_PLAN.md` for the full design and test matrix.
+`docs/DEV_PLAN.md` for the full design and test matrix.
 
 ## Quick start
 
@@ -32,7 +32,7 @@ Environment variables only. Defaults:
 | `PARTITION_AHEAD_DAYS` | `7` |
 | `METRICS_ADDR` | `:9090` |
 | `LOG_LEVEL` | `info` |
-| `SKEW_MAX_MS` | `250` |
+| `SKEW_MAX_MS` | `0` |
 
 ## Subcommands
 

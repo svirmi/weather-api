@@ -39,6 +39,12 @@ func NewServer(addr string, metrics *Registry, log *slog.Logger) *Server {
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 2 * time.Second,
+		// Without these a stalled or trickling client holds a connection and a
+		// goroutine open forever. The exporter's own queries are bounded well
+		// below WriteTimeout; the longest is the 25 s extremes endpoint.
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 40 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 	return s
 }

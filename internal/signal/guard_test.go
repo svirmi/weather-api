@@ -24,7 +24,7 @@ func TestAdfStatStationaryVsTrend(t *testing.T) {
 		x = 0.5*x + math.Sin(float64(i))*0.1
 		rng[i] = x
 	}
-	if a := adfStat(rng); !(a < -2.0) {
+	if a := residTStat(rng); !(a < -2.0) {
 		t.Errorf("stationary AR(1) adf = %v, want < -2", a)
 	}
 	// Linear trend: unit-root-like, near zero or positive.
@@ -32,10 +32,10 @@ func TestAdfStatStationaryVsTrend(t *testing.T) {
 	for i := range trend {
 		trend[i] = float64(i) * 0.01
 	}
-	if a := adfStat(trend); !(a > -1.0) {
+	if a := residTStat(trend); !(a > -1.0) {
 		t.Errorf("trend adf = %v, want > -1", a)
 	}
-	if a := adfStat([]float64{1, 2}); !math.IsNaN(a) {
+	if a := residTStat([]float64{1, 2}); !math.IsNaN(a) {
 		t.Errorf("short window adf = %v, want NaN", a)
 	}
 }
