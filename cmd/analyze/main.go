@@ -76,23 +76,60 @@ type Report struct {
 	Warnings []string      `json:"warnings,omitempty"`
 }
 
+// maxAttempts bounds the retry loop for a single page request. Pagination is
+// stateful (each page depends on the previous cursor), so one transient 429 or
+// reset should not abort an otherwise complete multi-page scan.
+const maxAttempts = 4
+
+// getJSON performs one GET with bounded exponential backoff on retryable
+// failures: network errors, 429, and 5xx. 4xx responses are returned
+// immediately since retrying them cannot succeed.
 func getJSON(ctx context.Context, client *http.Client, target string, out any) error {
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			delay := time.Duration(1<<uint(attempt-1)) * 250 * time.Millisecond
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		retryable, err := getJSONOnce(ctx, client, target, out)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !retryable || ctx.Err() != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("GET %s: gave up after %d attempts: %w", target, maxAttempts, lastErr)
+}
+
+// getJSONOnce performs a single attempt and reports whether the failure is
+// worth retrying.
+func getJSONOnce(ctx context.Context, client *http.Client, target string, out any) (retryable bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		// Transport failures are transient by nature (reset, refused, timeout).
+		return true, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", target, resp.Status)
+		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		return retry, fmt.Errorf("GET %s: %s", target, resp.Status)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("decode %s: %w", target, err)
+		// A truncated body is worth one more attempt; a malformed schema is not
+		// distinguishable here, so retry and let the loop give up.
+		return true, fmt.Errorf("decode %s: %w", target, err)
 	}
-	return nil
+	return false, nil
 }
 
 func percentile(sorted []float64, q float64) float64 {

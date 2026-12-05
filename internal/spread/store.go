@@ -64,28 +64,30 @@ WITH legs AS (
     AND a.bid > 0 AND a.ask > 0 AND b.bid > 0 AND b.ask > 0
 )`
 
-const extremesCountSQL = extremesLegsSQL + `
-SELECT count(*) FROM legs
-`
-
-const extremesMinSQL = extremesLegsSQL + `
-SELECT extract(epoch FROM ts_sec)::bigint AS t,
-       r::double precision AS ratio,
-       ask_a::double precision AS ask_a,
-       ask_b::double precision AS ask_b
-FROM legs
-ORDER BY r ASC, ts_sec ASC
-LIMIT 1
-`
-
-const extremesMaxSQL = extremesLegsSQL + `
-SELECT extract(epoch FROM ts_sec)::bigint AS t,
-       r::double precision AS ratio,
-       ask_a::double precision AS ask_a,
-       ask_b::double precision AS ask_b
-FROM legs
-ORDER BY r DESC, ts_sec ASC
-LIMIT 1
+// extremesSQL computes count, min and max in ONE statement so all three come
+// from the same snapshot. Running three separate scans let a row land between
+// them, producing a min/max that does not exist in the counted set and a count
+// that disagrees with the window the extremes came from.
+const extremesSQL = extremesLegsSQL + `
+, agg AS (
+  SELECT count(*) AS n,
+         min(r) AS lo,
+         max(r) AS hi
+  FROM legs
+)
+SELECT agg.n,
+       coalesce(agg.lo, 0), coalesce(agg.hi, 0),
+       coalesce(min_t.t, 0), coalesce(min_r, 0), coalesce(min_a, 0), coalesce(min_b, 0),
+       coalesce(max_t.t, 0), coalesce(max_r, 0), coalesce(max_a, 0), coalesce(max_b, 0)
+FROM agg
+LEFT JOIN LATERAL (
+  SELECT extract(epoch FROM ts_sec)::bigint AS t, r AS min_r, ask_a AS min_a, ask_b AS min_b
+  FROM legs ORDER BY r ASC, ts_sec ASC LIMIT 1
+) min_t ON true
+LEFT JOIN LATERAL (
+  SELECT extract(epoch FROM ts_sec)::bigint AS t, r AS max_r, ask_a AS max_a, ask_b AS max_b
+  FROM legs ORDER BY r DESC, ts_sec ASC LIMIT 1
+) max_t ON true
 `
 
 const liveSelectSQL = `
@@ -206,40 +208,34 @@ func (s *Store) Latest(ctx context.Context, pair Pair) (*Latest, error) {
 }
 
 // Extremes returns the earliest-timestamp minimum and maximum ask/ask ratio
-// in the window, plus the number of aligned points used.
+// in the window, plus the number of aligned points used. All three figures come
+// from a single statement, so they describe one consistent snapshot.
 func (s *Store) Extremes(ctx context.Context, pair Pair, preset Preset, from, to time.Time) (int64, *Point, *Point, error) {
-	// Extremes runs three sequential scans (count + min + max over the joined
-	// legs, each sorting by the computed ratio), so it gets a longer budget
-	// than the single-scan history query.
 	ctx, cancel := context.WithTimeout(ctx, extremesTimeout)
 	defer cancel()
 	args := []any{pair.Num, pair.Den, from, to}
 
-	var n int64
-	if err := s.Pool.QueryRow(ctx, extremesCountSQL, args...).Scan(&n); err != nil {
+	var (
+		n                int64
+		lo, hi           float64
+		minT             int64
+		minR, minA, minB float64
+		maxT             int64
+		maxR, maxA, maxB float64
+	)
+	if err := s.Pool.QueryRow(ctx, extremesSQL, args...).Scan(
+		&n, &lo, &hi,
+		&minT, &minR, &minA, &minB,
+		&maxT, &maxR, &maxA, &maxB,
+	); err != nil {
 		return 0, nil, nil, err
 	}
 	if n < 2 {
 		return n, nil, nil, nil
 	}
-	minPoint, err := scanExtreme(ctx, s.Pool, extremesMinSQL, args)
-	if err != nil {
-		return n, nil, nil, err
-	}
-	maxPoint, err := scanExtreme(ctx, s.Pool, extremesMaxSQL, args)
-	if err != nil {
-		return n, nil, nil, err
-	}
+	minPoint := &Point{T: minT, Ratio: minR, AskA: minA, AskB: minB, N: 1}
+	maxPoint := &Point{T: maxT, Ratio: maxR, AskA: maxA, AskB: maxB, N: 1}
 	return n, minPoint, maxPoint, nil
-}
-
-func scanExtreme(ctx context.Context, pool *pgxpool.Pool, sql string, args []any) (*Point, error) {
-	var p Point
-	if err := pool.QueryRow(ctx, sql, args...).Scan(&p.T, &p.Ratio, &p.AskA, &p.AskB); err != nil {
-		return nil, err
-	}
-	p.N = 1
-	return &p, nil
 }
 
 // ScanHistoryRow decodes one history row in the column order of historySQL.

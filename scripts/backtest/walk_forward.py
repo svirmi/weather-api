@@ -8,10 +8,27 @@ import backtest
 
 BARS_PER_DAY = 6  # 4H klines
 
+# The candidate grid lives here and nowhere else. screen_pair/batch_screen/
+# screen_silver used to hardcode their own subsets, so a report could claim
+# "same grid as walk-forward" while actually searching a different space, and
+# the chosen fold parameters were sometimes unreachable by the in-sample search.
+LOOKBACKS = (30, 60, 90, 120)
+ENTRIES = (1.8, 2.0, 2.2, 2.4)
+
+# min_dd_floor_usdt bounds the score denominator. A fold that never draws down
+# has an undefined PnL/DD ratio; the old `or 1.0` made it PnL/1.0, so a lucky
+# no-drawdown window produced a score in the thousands and always won the fold.
+MIN_DD_FLOOR_USDT = 1.0
+
 
 def score(summary: dict) -> float:
-    """Net PnL per unit of drawdown; higher is better."""
-    dd = abs(summary["max_drawdown_usdt"]) or 1.0
+    """Net PnL per unit of drawdown; higher is better.
+
+    The denominator is floored so a zero-drawdown fold yields a large but
+    bounded score instead of an unbounded one that dominates parameter
+    selection.
+    """
+    dd = max(abs(summary["max_drawdown_usdt"]), MIN_DD_FLOOR_USDT)
     return summary["total_pnl_usdt"] / dd
 
 
@@ -34,13 +51,19 @@ def segment_metrics(out: pd.DataFrame, start: int, end: int) -> dict:
     seg = out.iloc[start:end]
     cum = seg["pnl"].cumsum()
     dd = cum - cum.cummax()
-    trades = int((seg["position"].diff().abs() > 0).sum() // 2)
+    # Count position openings, not round-trips. `(diff().abs() > 0).sum() // 2`
+    # assumed every segment opens and closes cleanly, so a segment that ended
+    # mid-position lost a trade and a long->short flip (two openings, no flat
+    # bar between them) was collapsed into one.
+    pos = seg["position"].fillna(0)
+    prev = pos.shift(1).fillna(0)
+    entries = int(((pos != 0) & (pos != prev)).sum())
     return {
         "gross_pnl": round(float(seg["gross_pnl"].sum()), 2),
         "costs": round(float(seg["costs"].sum()), 2),
         "net_pnl": round(float(seg["pnl"].sum()), 2),
         "max_dd": round(float(dd.min()), 2),
-        "trades": trades,
+        "trades": entries,
         "bars": int(len(seg)),
     }
 
@@ -56,8 +79,8 @@ def _run(data_a, data_b, lookback, entry_z, end, **fixed):
 def walk_forward(
     data_a: pd.DataFrame,
     data_b: pd.DataFrame,
-    lookbacks=(30, 60, 90, 120),
-    entries=(1.8, 2.0, 2.2, 2.4),
+    lookbacks=LOOKBACKS,
+    entries=ENTRIES,
     train_days: int = 90,
     test_days: int = 30,
     bars_per_day: int = BARS_PER_DAY,
@@ -108,7 +131,7 @@ def walk_forward(
 
 
 def in_sample_best(
-    data_a, data_b, lookbacks=(30, 60, 90, 120), entries=(1.8, 2.0, 2.2, 2.4), **fixed
+    data_a, data_b, lookbacks=LOOKBACKS, entries=ENTRIES, **fixed
 ):
     """Best parameters when selected on the full dataset (for comparison only)."""
     best = None

@@ -19,6 +19,11 @@ import (
 // blocked pool checkout cannot stall the writer goroutine indefinitely.
 const flushTimeout = 3 * time.Second
 
+// flushChunk bounds one transaction. A long outage can leave thousands of rows
+// buffered; sending them in a single batch would not commit inside
+// flushTimeout and would livelock the drain loop.
+const flushChunk = 500
+
 const insertSQL = `
 INSERT INTO book_l1 (ts_sec, symbol, exch_time, bid, bid_qty, ask, ask_qty)
 VALUES ($1,$2,$3,$4::numeric,$5::numeric,$6::numeric,$7::numeric)
@@ -170,29 +175,56 @@ func (w *Writer) flush(ctx context.Context) error {
 	flushCtx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
 	start := time.Now()
+	inserted := 0
 	var err error
-	for attempt := 0; attempt < 2; attempt++ {
-		err = w.insert(flushCtx, rows)
-		if err == nil {
+	// Drain in bounded chunks so a large catch-up backlog still makes progress
+	// inside one flushTimeout window instead of retrying the whole batch.
+	for len(rows) > 0 {
+		n := len(rows)
+		if n > flushChunk {
+			n = flushChunk
+		}
+		chunk := rows[:n]
+		if err = w.flushChunkWithRepair(flushCtx, chunk); err != nil {
 			break
 		}
-		if !isMissingPartition(err) || w.mgr == nil || flushCtx.Err() != nil {
-			break
-		}
-		w.log.Warn("missing partition; repairing", "ts", rows[0].TS)
-		if repairErr := w.mgr.Repair(flushCtx, rows[0].TS); repairErr != nil {
-			return repairErr
-		}
+		inserted += n
+		rows = rows[n:]
 	}
 	if err != nil {
-		w.log.Error("flush failed; rows retained", "err", err, "buffered", w.ring.Len())
+		if inserted > 0 {
+			// Persist what did land so the ring keeps its head aligned.
+			w.ring.Ack(inserted)
+			w.reg.Counter("inserted_rows_total", nil).Add(int64(inserted))
+		}
+		w.log.Error("flush failed; unflushed rows retained", "err", err, "buffered", w.ring.Len())
 		return err
 	}
-	w.ring.Ack(len(rows))
-	w.reg.Counter("inserted_rows_total", nil).Add(int64(len(rows)))
+	w.ring.Ack(inserted)
+	w.reg.Counter("inserted_rows_total", nil).Add(int64(inserted))
 	w.reg.Gauge("buffer_rows", nil).Set(int64(w.ring.Len()))
 	w.reg.Gauge("db_flush_seconds", nil).SetNanos(int64(time.Since(start)))
 	return nil
+}
+
+// flushChunkWithRepair inserts one chunk, repairing a missing partition once
+// and retrying. It is the old single-attempt body, moved per chunk.
+func (w *Writer) flushChunkWithRepair(ctx context.Context, rows []model.Row) error {
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		err = w.insert(ctx, rows)
+		if err == nil {
+			return nil
+		}
+		if !isMissingPartition(err) || w.mgr == nil || ctx.Err() != nil {
+			return err
+		}
+		w.log.Warn("missing partition; repairing", "ts", rows[0].TS)
+		if repairErr := w.mgr.Repair(ctx, rows[0].TS); repairErr != nil {
+			return repairErr
+		}
+	}
+	return err
 }
 
 func (w *Writer) insert(ctx context.Context, rows []model.Row) error {

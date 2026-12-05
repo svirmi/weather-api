@@ -49,7 +49,7 @@ def main():
         da, db = data[a], data[b]
         best_in = None
         ins_detail = []
-        for lb, entry in itertools.product((30, 60, 120), (2.0, 2.4)):
+        for lb, entry in itertools.product(wf.LOOKBACKS, wf.ENTRIES):
             _, s = backtest.backtest_zscore_mean_reversion(
                 da, db, lookback=lb, entry_z=entry, exit_z=0.0, stop_z=3.5,
                 notional_per_leg=50.0, require_reversion=True,

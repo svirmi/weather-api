@@ -79,6 +79,12 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 	}
 	_ = g.Wait()
 
+	c.publish(results, errs, doneAt, ts)
+}
+
+// publish validates a cycle's legs and emits accepted rows. It is separate from
+// cycle so the staleness and ban policies are testable without HTTP.
+func (c *Coordinator) publish(results []*binance.BookTicker, errs []error, doneAt []time.Time, ts time.Time) {
 	// Bans are IP-scoped: if any leg was banned, publish nothing for this
 	// cycle rather than emitting a misleadingly incomplete set.
 	for _, err := range errs {
@@ -91,8 +97,9 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 	var minMS, maxMS int64
 	haveTimes := false
 	var firstDone, lastDone time.Time
+	skewLimit := time.Duration(c.cfg.SkewMaxMS) * time.Millisecond
 	for i, bt := range results {
-		if !doneAt[i].IsZero() {
+		if i < len(doneAt) && !doneAt[i].IsZero() {
 			if firstDone.IsZero() || doneAt[i].Before(firstDone) {
 				firstDone = doneAt[i]
 			}
@@ -100,8 +107,19 @@ func (c *Coordinator) cycle(ctx context.Context, ts time.Time) {
 				lastDone = doneAt[i]
 			}
 		}
-		if bt == nil || errs[i] != nil {
+		if bt == nil || (i < len(errs) && errs[i] != nil) {
 			continue
+		}
+		// Enforce staleness at ingest, not only in verify. A leg whose exchange
+		// timestamp is far from this cycle's boundary would silently poison the
+		// pair join downstream, where spread reads INNER JOIN ... USING(ts_sec).
+		if skewLimit > 0 {
+			drift := ts.UnixMilli() - bt.TimeMS
+			if drift > skewLimit.Milliseconds() || drift < -skewLimit.Milliseconds() {
+				c.reg.Counter("stale_ticks_total", map[string]string{"symbol": bt.Symbol}).Inc()
+				c.log.Warn("stale leg dropped", "symbol", bt.Symbol, "drift_ms", drift, "limit_ms", skewLimit.Milliseconds())
+				continue
+			}
 		}
 		row := model.Row{
 			TS:       ts,

@@ -20,9 +20,13 @@ const (
 	extremesPath      = "/api/v1/spread/extremes"
 	extremesFreshPath = "/api/v1/spread/extremes/fresh"
 	cacheTTL          = 60 * time.Second
-	maxCacheKey       = 10
 	extremesBasis     = "ask"
 )
+
+// maxCacheKey must cover the full key space: history and extremes are each
+// cached per (pair x preset). The old value of 10 silently thrashed a 40-key
+// space (4 pairs x 5 presets x 2 kinds), so every second request missed.
+var maxCacheKey = len(Pairs) * len(Presets) * 2
 
 // StoreReader is the Read side used by the handlers. A fixture-backed fake in
 // the contract tests implements it, so tests never need a database.
@@ -102,6 +106,7 @@ type Metrics struct {
 	mu          sync.Mutex
 	requests    map[string]int64
 	errors      int64
+	empty       int64
 	cacheHits   int64
 	lastQueryMS float64
 }
@@ -122,6 +127,18 @@ func (m *Metrics) record(path string, failed, cacheHit bool, elapsed time.Durati
 	m.lastQueryMS = float64(elapsed) / float64(time.Millisecond)
 }
 
+// recordEmpty counts a request that legitimately had no data to return, e.g.
+// a 422 on a window before the collector started. It increments the per-path
+// request counter and the empty gauge but NOT the error counter, so
+// spread_errors_total stays a signal of actual failures.
+func (m *Metrics) recordEmpty(path string, elapsed time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.requests[path]++
+	m.empty++
+	m.lastQueryMS = float64(elapsed) / float64(time.Millisecond)
+}
+
 // Render returns the metrics in plain text.
 func (m *Metrics) Render() string {
 	m.mu.Lock()
@@ -134,7 +151,7 @@ func (m *Metrics) Render() string {
 	for i, p := range paths {
 		counts[i] = m.requests[p]
 	}
-	errs, hits, last := m.errors, m.cacheHits, m.lastQueryMS
+	errs, hits, empty, last := m.errors, m.cacheHits, m.empty, m.lastQueryMS
 	m.mu.Unlock()
 
 	var b strings.Builder
@@ -144,6 +161,8 @@ func (m *Metrics) Render() string {
 	}
 	fmt.Fprintln(&b, "# TYPE spread_errors_total counter")
 	fmt.Fprintf(&b, "spread_errors_total %d\n", errs)
+	fmt.Fprintln(&b, "# TYPE spread_empty_total counter")
+	fmt.Fprintf(&b, "spread_empty_total %d\n", empty)
 	fmt.Fprintln(&b, "# TYPE spread_cache_hits_total counter")
 	fmt.Fprintf(&b, "spread_cache_hits_total %d\n", hits)
 	fmt.Fprintln(&b, "# TYPE spread_last_query_ms gauge")
@@ -308,7 +327,10 @@ func (h *Handler) serveExtremes(w http.ResponseWriter, r *http.Request, useCache
 		return
 	}
 	if n < 2 || minPoint == nil || maxPoint == nil {
-		h.Metrics.record(path, true, false, elapsed)
+		// "not enough data" is an expected client-observable condition, not a
+		// server error: counting it in spread_errors_total made the error
+		// metric fire on every cold window and drowned real failures.
+		h.Metrics.recordEmpty(path, elapsed)
 		writeError(w, http.StatusUnprocessableEntity, errors.New("not enough data"))
 		return
 	}

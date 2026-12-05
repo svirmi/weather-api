@@ -30,6 +30,10 @@ const (
 	version         = "0.2.0-signals"
 	historyDays     = 35 // >= 2 * max lookback (90 4H bars = 15 days)
 	cacheTTL        = 60 * time.Second
+	// refreshInterval is how often the background loop rebuilds the snapshot.
+	// It matches cacheTTL: refreshing faster would be a wasted query, slower
+	// would let the served payload exceed TTL without a retry attempt.
+	refreshInterval = cacheTTL
 )
 
 type config struct {
@@ -63,83 +67,101 @@ type info struct {
 }
 
 type engine struct {
-	pool        *pgxpool.Pool
-	mu          sync.Mutex
-	cached      pairsignal.Response
-	cachedBars  map[string][]pairsignal.Bar
-	cachedAt    time.Time
+	pool *pgxpool.Pool
+	// mu guards only the cached snapshot. DB work must never happen while it is
+	// held: a slow query would otherwise block every concurrent reader behind
+	// the lock instead of letting them serve the previous snapshot.
+	mu         sync.RWMutex
+	cached     pairsignal.Response
+	cachedBars map[string][]pairsignal.Bar
+	cachedAt   time.Time
+	// refreshMu serialises refreshes so a burst of requests runs one query, not
+	// one query per request.
+	refreshMu   sync.Mutex
 	lastQueryMS atomic.Int64
 }
 
 func newEngine(pool *pgxpool.Pool) *engine { return &engine{pool: pool} }
 
-func (e *engine) load(ctx context.Context) (pairsignal.Response, map[string][]pairsignal.Bar, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if !e.cachedAt.IsZero() && time.Since(e.cachedAt) < cacheTTL {
-		return e.cached, e.cachedBars, nil
+// snapshot returns the current cached snapshot and whether it must be treated
+// as stale. Callers refresh explicitly via refresh.
+func (e *engine) snapshot() (pairsignal.Response, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	resp := e.cached
+	resp.Stale = !e.cachedAt.IsZero() && time.Since(e.cachedAt) > cacheTTL
+	resp.DataAsOf = e.cachedAt.Unix()
+	return resp, resp.Stale
+}
+
+func (e *engine) bars() map[string][]pairsignal.Bar {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.cachedBars
+}
+
+// refresh reloads the bars and installs a new snapshot. It performs the query
+// outside the read lock. A failure leaves the previous snapshot intact and
+// returns the error so the caller can mark the response stale.
+func (e *engine) refresh(ctx context.Context) error {
+	e.refreshMu.Lock()
+	defer e.refreshMu.Unlock()
+
+	e.mu.RLock()
+	fresh := !e.cachedAt.IsZero() && time.Since(e.cachedAt) < cacheTTL
+	haveBars := len(e.cachedBars) > 0
+	cachedAt := e.cachedAt
+	e.mu.RUnlock()
+	if fresh {
+		return nil
 	}
+
 	start := time.Now()
 	now := time.Now().UTC()
-	if e.cachedAt.IsZero() || len(e.cachedBars) == 0 {
-		bars, err := pairsignal.FetchBars(ctx, e.pool, allSymbols(), now.AddDate(0, 0, -historyDays))
-		if err != nil {
-			// Cold start with no cache: nothing stale to serve.
-			return pairsignal.Response{}, nil, err
+	var (
+		bars map[string][]pairsignal.Bar
+		err  error
+	)
+	if !haveBars {
+		bars, err = pairsignal.FetchBars(ctx, e.pool, allSymbols(), now.AddDate(0, 0, -historyDays))
+	} else {
+		// Incremental refresh: re-scan only the overlap window plus new rows.
+		from := cachedAt.Add(-pairsignal.IncrementalOverlap)
+		var delta map[string][]pairsignal.Bar
+		delta, err = pairsignal.FetchBarsWindow(ctx, e.pool, allSymbols(), from, now)
+		if err == nil {
+			e.mu.RLock()
+			bars = pairsignal.MergeBars(e.cachedBars, delta, now.AddDate(0, 0, -historyDays))
+			e.mu.RUnlock()
 		}
-		e.lastQueryMS.Store(time.Since(start).Milliseconds())
-		resp := pairsignal.Response{
-			AsOf:    now.Unix(),
-			Symbols: allSymbols(),
-			Signals: pairsignal.All(bars),
-		}
-		e.cached, e.cachedBars, e.cachedAt = resp, bars, time.Now()
-		return resp, bars, nil
 	}
-	// Incremental refresh: re-scan only the overlap window plus new rows.
-	// On failure the previous snapshot is served stale (logged by the caller
-	// via the error counter) instead of failing every request behind the lock.
-	from := e.cachedAt.Add(-pairsignal.IncrementalOverlap)
-	delta, err := pairsignal.FetchBarsWindow(ctx, e.pool, allSymbols(), from, now)
 	if err != nil {
-		return e.cached, e.cachedBars, errStale{err: err}
+		return err
 	}
 	e.lastQueryMS.Store(time.Since(start).Milliseconds())
-	bars := pairsignal.MergeBars(e.cachedBars, delta, now.AddDate(0, 0, -historyDays))
+
 	resp := pairsignal.Response{
-		AsOf:    time.Now().UTC().Unix(),
-		Symbols: allSymbols(),
-		Signals: pairsignal.All(bars),
+		AsOf:     time.Now().UTC().Unix(),
+		Symbols:  allSymbols(),
+		Signals:  pairsignal.All(bars),
+		DataAsOf: now.Unix(),
 	}
+	e.mu.Lock()
 	e.cached, e.cachedBars, e.cachedAt = resp, bars, time.Now()
-	return resp, bars, nil
-}
-
-func (e *engine) snapshot(ctx context.Context) (pairsignal.Response, error) {
-	resp, _, err := e.load(ctx)
-	return resp, err
-}
-
-// errStale wraps a refresh failure when a previous snapshot exists. Callers
-// serve the stale snapshot with HTTP 200 and count the incident instead of
-// failing every request behind the lock.
-type errStale struct{ err error }
-
-func (e errStale) Error() string { return "serving stale snapshot: " + e.err.Error() }
-func (e errStale) Unwrap() error { return e.err }
-
-func isStale(err error) bool {
-	var s errStale
-	return errors.As(err, &s)
+	e.mu.Unlock()
+	return nil
 }
 
 func allSymbols() []string {
-	out := make([]string, 0)
+	out := make([]string, 0, len(pairsignal.Configs)*2)
 	for _, c := range pairsignal.Configs {
 		out = append(out, c.Num, c.Den)
 	}
+	// Dedupe into a second slice rather than reusing out[:0]: the in-place trick
+	// works only because the write index never exceeds the read index, which is
+	// easy to break in a later edit and gives no benefit at this size.
 	seen := make(map[string]bool, len(out))
-	unique := out[:0]
+	unique := make([]string, 0, len(out))
 	for _, s := range out {
 		if !seen[s] {
 			seen[s] = true
@@ -167,29 +189,37 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 			Purpose: "read-only pair signals for the four collected pairs"})
 	})
 	mux.HandleFunc("/api/v1/signals", func(w http.ResponseWriter, r *http.Request) {
-		resp, err := eng.snapshot(r.Context())
-		if err != nil {
-			st.errors.Add(1)
-			if isStale(err) {
-				writeJSON(w, http.StatusOK, resp)
+		// Refresh in the request path only when there is nothing cached yet;
+		// otherwise serve the snapshot and let the background loop refresh it.
+		// This keeps a 25 s query off the request latency path.
+		resp, stale := eng.snapshot()
+		if resp.Symbols == nil {
+			if err := eng.refresh(r.Context()); err != nil {
+				st.errors.Add(1)
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+			resp, stale = eng.snapshot()
+		}
+		if stale {
+			st.errors.Add(1)
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
 	mux.HandleFunc("/api/v1/cointegration", func(w http.ResponseWriter, r *http.Request) {
-		_, bars, err := eng.load(r.Context())
-		if err != nil {
-			st.errors.Add(1)
-			if !isStale(err) {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		resp, stale := eng.snapshot()
+		if resp.Symbols == nil {
+			if err := eng.refresh(r.Context()); err != nil {
+				st.errors.Add(1)
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 				return
 			}
-			// Fall through with stale bars.
+			resp, stale = eng.snapshot()
 		}
-		all := pairsignal.DiagnoseAll(bars)
+		if stale {
+			st.errors.Add(1)
+		}
+		all := pairsignal.DiagnoseAll(eng.bars())
 		requested := r.URL.Query().Get("pair")
 		if requested != "" {
 			all = filterDiagnostics(all, requested)
@@ -199,9 +229,11 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 			}
 		}
 		writeJSON(w, http.StatusOK, struct {
-			AsOf  int64                      `json:"as_of"`
-			Pairs []pairsignal.Cointegration `json:"pairs"`
-		}{AsOf: time.Now().UTC().Unix(), Pairs: all})
+			AsOf     int64                      `json:"as_of"`
+			DataAsOf int64                      `json:"data_as_of"`
+			Stale    bool                       `json:"stale"`
+			Pairs    []pairsignal.Cointegration `json:"pairs"`
+		}{AsOf: time.Now().UTC().Unix(), DataAsOf: resp.DataAsOf, Stale: stale, Pairs: all})
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
@@ -285,11 +317,47 @@ func run() error {
 
 	st := &httpState{lastQueryMS: &atomic.Int64{}}
 	eng := newEngine(pool)
-	srv := &http.Server{Addr: cfg.Addr, Handler: newHandler(eng, st), ReadHeaderTimeout: 2 * time.Second}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           newHandler(eng, st),
+		ReadHeaderTimeout: 2 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+
+	// Prime the cache before serving so the first request is not the one that
+	// pays for a cold 35-day scan.
+	primeCtx, cancelPrime := context.WithTimeout(ctx, 60*time.Second)
+	if err := eng.refresh(primeCtx); err != nil {
+		log.Warn("initial snapshot failed; will retry in background", "err", err)
+	}
+	cancelPrime()
+
+	// Background refresher: keeps request latency independent of query time and
+	// lets a failed refresh surface as stale=true rather than as a request
+	// error. The goroutine exits when ctx is cancelled.
+	go func() {
+		t := time.NewTicker(refreshInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				rctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+				if err := eng.refresh(rctx); err != nil {
+					st.errors.Add(1)
+					log.Warn("background refresh failed; serving last snapshot", "err", err)
+				}
+				cancel()
+			}
+		}
+	}()
 	log.Info("signal engine listening", "addr", cfg.Addr, "version", version, "pairs", len(pairsignal.Configs))
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

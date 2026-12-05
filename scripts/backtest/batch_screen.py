@@ -29,7 +29,7 @@ DEFAULT_PAIRS = [
     ("APT_USDT", "NEAR_USDT"),
     ("AAVE_USDT", "NEAR_USDT"),
 ]
-CANDIDATES = dict(lookbacks=(30, 60, 90, 120), entries=(1.8, 2.0, 2.2, 2.4))
+CANDIDATES = dict(lookbacks=wf.LOOKBACKS, entries=wf.ENTRIES)
 FIXED = dict(fee_bps_per_leg=0.0, slippage_bps_per_leg=2.0, require_reversion=True)
 
 

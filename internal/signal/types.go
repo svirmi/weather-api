@@ -57,4 +57,11 @@ type Response struct {
 	AsOf    int64    `json:"as_of"`
 	Symbols []string `json:"symbols"`
 	Signals []Signal `json:"signals"`
+	// Stale is true when the newest refresh failed and this payload is the last
+	// good snapshot. It is explicit so a consumer can refuse to trade on it
+	// instead of having to infer freshness from as_of against its own clock.
+	Stale bool `json:"stale"`
+	// DataAsOf is the timestamp of the newest successfully loaded snapshot.
+	// AsOf is the time this response was assembled.
+	DataAsOf int64 `json:"data_as_of"`
 }

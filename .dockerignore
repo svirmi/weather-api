@@ -1,0 +1,26 @@
+# Build context exclusions. Without this the Dockerfile's `COPY . .` shipped
+# the local git history, the Python research scripts, cached CSVs and the 2 MB
+# design PDF into the builder, making every build slower and leaking the
+# repository history into an intermediate layer.
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/*.pyo
+*.csv
+*.parquet
+*.duckdb
+*.sqlite
+*.db
+docs/
+scripts/
+signal/
+tools/
+*.md
+!RUNBOOK.md
+docker-compose*.yml
+northflank.json
+.env
+.env.*
+*.log
+.DS_Store

@@ -56,3 +56,40 @@ func TestRunRejectsBadWindow(t *testing.T) {
 		t.Error("accepted inverted window")
 	}
 }
+
+// A transient 429 mid-pagination must not truncate the report: every row after
+// the failing page would silently vanish.
+func TestRunSurvivesTransient429(t *testing.T) {
+	var rowCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/stats":
+			_, _ = w.Write([]byte(`{"from":1000,"to":2000,"symbols":[],"partitions":[],` +
+				`"future_partitions":7,"future_ok":true,"aged_partitions":[]}`))
+		case "/api/v1/rows":
+			rowCalls++
+			// Fail the first attempt of page one, then serve normally.
+			if rowCalls == 1 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write([]byte(`{"from":1000,"to":2000,"limit":5000,` +
+				`"rows":[{"ts":1000,"bid":99,"ask":101}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	report, err := run(context.Background(), srv.Client(), srv.URL, 1000, 2000, "XAUUSDT")
+	if err != nil {
+		t.Fatalf("run did not recover from a 429: %v", err)
+	}
+	if report.Spread.Rows != 1 {
+		t.Fatalf("rows = %d, want 1 after retry", report.Spread.Rows)
+	}
+	if rowCalls < 2 {
+		t.Fatalf("rows endpoint hit %d times, want >= 2 (retry happened)", rowCalls)
+	}
+}

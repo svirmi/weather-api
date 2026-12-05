@@ -187,7 +187,7 @@ func serve(_ []string, doMigrate bool, log *slog.Logger) error {
 	// use a dedicated pool, so public queries cannot starve the writer.
 	apiMux := http.NewServeMux()
 	rawMetrics := rawproxy.NewMetrics()
-	rawproxy.NewHandler(rawproxy.NewStore(apiPool), time.Now, rawMetrics).RegisterAPI(apiMux)
+	rawproxy.NewHandler(rawproxy.NewStoreWithPolicy(apiPool, cfg.RetentionDays, cfg.PartitionAheadDays), time.Now, rawMetrics).RegisterAPI(apiMux)
 	apiMux.Handle("/api/v1/rawproxy-metrics", rawMetrics.Handler())
 	spreadMetrics := spread.NewMetrics()
 	spread.NewHandler(
@@ -329,6 +329,7 @@ func registerMetrics(cfg *config.Config) *ops.Registry {
 	}
 	reg.Counter("api_bans_total", nil)
 	reg.Gauge("used_weight", nil)
+	reg.Gauge("pause_until_unix", nil)
 	reg.Gauge("buffer_rows", nil)
 	reg.Counter("dropped_ticks_total", nil)
 	reg.Counter("inserted_rows_total", nil)
@@ -336,6 +337,9 @@ func registerMetrics(cfg *config.Config) *ops.Registry {
 	reg.Gauge("cycle_skew_ms", nil)
 	reg.Gauge("cycle_fetch_skew_ms", nil)
 	reg.Gauge("clock_drift_ms", nil)
+	for _, s := range cfg.Symbols {
+		reg.Counter("stale_ticks_total", map[string]string{"symbol": s})
+	}
 	return reg
 }
 

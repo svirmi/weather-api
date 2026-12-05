@@ -83,7 +83,7 @@ func TestSQLGuards(t *testing.T) {
 	if !strings.Contains(latestSQL, "now() - interval '1 hour'") || !strings.Contains(latestSQL, "ORDER BY a.ts_sec DESC") {
 		t.Errorf("latestSQL missing bound or ordering")
 	}
-	for _, sql := range []string{extremesCountSQL, extremesMinSQL, extremesMaxSQL} {
+	for _, sql := range []string{extremesSQL} {
 		for _, want := range []string{
 			"a.symbol = $1 AND b.symbol = $2",
 			"a.bid > 0 AND a.ask > 0 AND b.bid > 0 AND b.ask > 0",
@@ -93,8 +93,10 @@ func TestSQLGuards(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(extremesMinSQL, "ORDER BY r ASC, ts_sec ASC") ||
-		!strings.Contains(extremesMaxSQL, "ORDER BY r DESC, ts_sec ASC") {
+	// The extremes query must be a single statement: separate count/min/max
+	// statements would each see a different snapshot.
+	if !strings.Contains(extremesSQL, "ORDER BY r ASC, ts_sec ASC") ||
+		!strings.Contains(extremesSQL, "ORDER BY r DESC, ts_sec ASC") {
 		t.Error("extremes ordering is not allow-listed")
 	}
 }
