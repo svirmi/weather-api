@@ -74,7 +74,7 @@ func Load(requireDSN bool) (*Config, error) {
 	if c.PartitionAheadDays, err = envInt("PARTITION_AHEAD_DAYS", 7); err != nil {
 		errs = append(errs, err.Error())
 	}
-	if c.SkewMaxMS, err = envInt("SKEW_MAX_MS", 250); err != nil {
+	if c.SkewMaxMS, err = envInt("SKEW_MAX_MS", 0); err != nil {
 		errs = append(errs, err.Error())
 	}
 	if len(errs) > 0 {

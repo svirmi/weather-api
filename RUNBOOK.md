@@ -82,6 +82,17 @@ Two distinct metrics are exported:
   transaction time (observed ~75 s behind wall clock) even when all legs were
   fetched in the same cycle.
 
+## Ingest staleness gate
+
+The coordinator compares each leg's exchange timestamp against the cycle
+boundary. Legs drifting more than 250 ms increment `stale_ticks_total` (always
+on, observe-only). Rows are **dropped at ingest only when `SKEW_MAX_MS` is
+positive** (default `0` = observe without dropping). Do not enable enforcement
+with a sub-second value on this symbol set: XPT/XPD exceed 250 ms on ~44% of
+cycles and even XAU on ~13%, so a 250 ms drop threshold would destroy T9
+coverage. Calibrate from `stale_ticks_total` first, then set a seconds-scale
+value if the downstream joins actually need it.
+
 ## Retention
 
 `retention --once` or the hourly partition manager drops partitions whose
@@ -148,8 +159,15 @@ pairs (XPT/XPD, XAU/XAG, XAG/XPT, OP/AVAX) using the shared Python strategy. It
 writes nothing and places no orders. Signals and diagnostics are cached 60 s.
 Bar fetches are incremental: a full 35-day scan runs once on cold start, then
 each refresh re-scans only the 8-hour overlap window plus new rows and merges
-by bucket (≈86k rows vs ≈18M). On refresh failure the previous snapshot is
-served stale and counted, instead of failing every request.
+by bucket (≈86k rows vs ≈18M). Only completed 4H buckets are used — the
+forming bucket is excluded so signals cannot flicker on partial data. A
+background loop refreshes the snapshot every 60 s without holding the serving
+lock; responses carry explicit `stale` and `data_as_of` fields so a consumer
+can refuse to trade on a stale snapshot. On refresh failure the previous
+snapshot is served stale and counted, instead of failing every request.
+The residual turbulence score is exposed as `resid_tstat` (with `adf_stat`
+kept as a deprecated alias); it is a tuned heuristic, not a stationarity
+test, and no `stationary` flag is emitted.
 `Dockerfile.signal` is a **drop-in replacement**: the Northflank path stays
 `/Dockerfile.signal`; the old Go implementation in `cmd/signalengine` and
 `internal/signal` is retained only as rollback.

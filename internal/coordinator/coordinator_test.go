@@ -45,8 +45,10 @@ func TestPublishDropsStaleLegs(t *testing.T) {
 	}
 }
 
-// SKEW_MAX_MS=0 disables the gate: zero means "do not enforce" per the config
-// validation, which only rejects negative values.
+// SKEW_MAX_MS=0 disables enforcement: stale legs are counted in
+// stale_ticks_total but still published, so no data is deleted while the
+// drop threshold is being calibrated. Zero means "observe only" per the
+// config validation, which rejects only negative values.
 func TestPublishZeroSkewDisablesGate(t *testing.T) {
 	fresh := int64(1_700_000_000_000)
 	ts := time.UnixMilli(fresh).UTC().Truncate(time.Second)
@@ -55,13 +57,46 @@ func TestPublishZeroSkewDisablesGate(t *testing.T) {
 	}
 	cfg := &config.Config{Symbols: []string{"XAUUSDT"}, SkewMaxMS: 0}
 	out := make(chan model.Row, 4)
-	c := New(cfg, nil, out, ops.NewRegistry(), quietLogger())
+	reg := ops.NewRegistry()
+	c := New(cfg, nil, out, reg, quietLogger())
 
 	c.publish(results, []error{nil}, []time.Time{ts}, ts)
 
 	close(out)
 	if n := count(out); n != 1 {
 		t.Fatalf("published %d rows with the gate disabled, want 1", n)
+	}
+	if got := reg.Counter("stale_ticks_total", map[string]string{"symbol": "XAUUSDT"}).Get(); got != 1 {
+		t.Fatalf("stale_ticks_total = %d, want 1 (observe-only counting)", got)
+	}
+}
+
+// A positive SKEW_MAX_MS still drops legs past the limit: with the gate
+// enabled the stale leg is counted and removed, the fresh leg is kept.
+func TestPublishEnabledGateDropsAndCounts(t *testing.T) {
+	fresh := int64(1_700_000_000_000)
+	ts := time.UnixMilli(fresh).UTC().Truncate(time.Second)
+	results := []*binance.BookTicker{
+		{Symbol: "XAUUSDT", BidPrice: "1", BidQty: "1", AskPrice: "1", AskQty: "1", TimeMS: fresh},
+		{Symbol: "XPTUSDT", BidPrice: "1", BidQty: "1", AskPrice: "1", AskQty: "1", TimeMS: fresh - 60_000},
+	}
+	cfg := &config.Config{Symbols: []string{"XAUUSDT", "XPTUSDT"}, SkewMaxMS: 5000}
+	out := make(chan model.Row, 8)
+	reg := ops.NewRegistry()
+	c := New(cfg, nil, out, reg, quietLogger())
+
+	c.publish(results, []error{nil, nil}, []time.Time{ts, ts}, ts)
+
+	close(out)
+	var got []string
+	for row := range out {
+		got = append(got, row.Symbol)
+	}
+	if len(got) != 1 || got[0] != "XAUUSDT" {
+		t.Fatalf("published %v, want [XAUUSDT]", got)
+	}
+	if n := reg.Counter("stale_ticks_total", map[string]string{"symbol": "XPTUSDT"}).Get(); n != 1 {
+		t.Fatalf("stale_ticks_total{XPTUSDT} = %d, want 1", n)
 	}
 }
 

@@ -32,7 +32,7 @@ Environment variables only. Defaults:
 | `PARTITION_AHEAD_DAYS` | `7` |
 | `METRICS_ADDR` | `:9090` |
 | `LOG_LEVEL` | `info` |
-| `SKEW_MAX_MS` | `250` |
+| `SKEW_MAX_MS` | `0` |
 
 ## Subcommands
 

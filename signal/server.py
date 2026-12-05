@@ -12,61 +12,94 @@ from . import store
 from .strategy import PAIRS, calculate_signal, diagnose_pair
 
 SERVICE = "signal-engine"
-VERSION = "0.4.0-python"
+VERSION = "0.4.1-python"
 GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 CACHE_TTL = 60.0
+REFRESH_INTERVAL = CACHE_TTL
 HISTORY_DAYS = 35
 
 
 class Engine:
     def __init__(self, dsn):
         self.dsn = dsn
-        self.lock = threading.Lock()
+        # mu guards only the cached snapshot. DB work must never happen while
+        # it is held: a slow query would otherwise block every concurrent
+        # reader behind the lock instead of letting them serve the previous
+        # snapshot.
+        self.mu = threading.RLock()
         self.cached = None
         self.cached_at = 0.0
         self.last_query_ms = 0.0
+        # Serialises refreshes so a burst of requests runs one query, not one
+        # query per request.
+        self.refresh_mu = threading.Lock()
 
-    def load(self):
+    def snapshot(self):
+        """Return the current snapshot and whether it must be treated as stale."""
+        with self.mu:
+            if self.cached is None:
+                return None, True
+            resp = self.cached
+            stale = (time.time() - self.cached_at) > CACHE_TTL
+            return resp, stale
+
+    def data_as_of(self):
+        with self.mu:
+            return int(self.cached_at)
+
+    def refresh(self, timeout=55.0):
+        """Reload the bars and install a new snapshot.
+
+        The query runs outside the snapshot lock; a failure leaves the
+        previous snapshot intact and returns the error so the caller can mark
+        the response stale.
+        """
         from datetime import datetime, timedelta, timezone
 
-        with self.lock:
-            now = time.time()
-            if self.cached is not None and now - self.cached_at < CACHE_TTL:
-                return self.cached
+        if not self.refresh_mu.acquire(blocking=False):
+            return None  # another thread is already refreshing
+        try:
+            with self.mu:
+                fresh = self.cached is not None and (time.time() - self.cached_at) < CACHE_TTL
+                have_bars = self.cached is not None and self.cached.get("bars")
+                cached_at = self.cached_at
+            if fresh:
+                return None
             start = time.time()
             now_dt = datetime.now(timezone.utc)
-            try:
-                if self.cached is None:
-                    bars = store.fetch_bars(self.dsn, HISTORY_DAYS)
-                else:
-                    since = datetime.fromtimestamp(self.cached_at, timezone.utc) - store.INCREMENTAL_OVERLAP
-                    delta = store.fetch_bars_window(self.dsn, since, now_dt)
-                    bars = store.merge_bars(
-                        self.cached["bars"], delta,
-                        now_dt - timedelta(days=HISTORY_DAYS),
-                    )
-            except Exception:
-                # Serve the previous snapshot stale instead of failing
-                # every request behind the lock.
-                if self.cached is not None:
-                    raise _Stale(self.cached)
-                raise
+            if not have_bars:
+                bars = store.fetch_bars(self.dsn, HISTORY_DAYS)
+            else:
+                since = datetime.fromtimestamp(cached_at, timezone.utc) - store.INCREMENTAL_OVERLAP
+                delta = store.fetch_bars_window(self.dsn, since, now_dt)
+                with self.mu:
+                    old_bars = self.cached["bars"] if self.cached else None
+                bars = store.merge_bars(
+                    old_bars, delta, now_dt - timedelta(days=HISTORY_DAYS),
+                )
             signals = [calculate_signal(bars.get(c["num"]), bars.get(c["den"]), c) for c in PAIRS]
             diagnostics = [diagnose_pair(bars.get(c["num"]), bars.get(c["den"]), c) for c in PAIRS]
-            self.cached = {
-                "signals": {"as_of": int(time.time()), "symbols": store.all_symbols(), "signals": signals},
-                "diagnostics": {"as_of": int(time.time()), "pairs": diagnostics},
+            snapshot = {
+                "signals": {"as_of": int(time.time()), "symbols": store.all_symbols(),
+                            "signals": signals, "stale": False, "data_as_of": int(now_dt.timestamp())},
+                "diagnostics": {"as_of": int(time.time()), "pairs": diagnostics,
+                                "stale": False, "data_as_of": int(now_dt.timestamp())},
                 "bars": bars,
             }
-            self.cached_at = time.time()
-            self.last_query_ms = (time.time() - start) * 1000
-            return self.cached
+            with self.mu:
+                self.cached = snapshot
+                self.cached_at = time.time()
+                self.last_query_ms = (time.time() - start) * 1000
+            return None
+        except Exception as exc:
+            return exc
+        finally:
+            self.refresh_mu.release()
 
-
-class _Stale(Exception):
-    def __init__(self, cached):
-        super().__init__("serving stale snapshot")
-        self.cached = cached
+    def refresh_loop(self, stop):
+        """Background loop: rebuild the snapshot every REFRESH_INTERVAL."""
+        while not stop.wait(REFRESH_INTERVAL):
+            self.refresh()
 
 
 class Metrics:
@@ -129,15 +162,36 @@ def make_handler(engine, metrics):
                         "purpose": "read-only pair signals for the four collected pairs",
                     })
                 elif path == "/api/v1/signals":
-                    try:
-                        self.send_json(200, engine.load()["signals"])
-                    except _Stale as s:
-                        self.send_json(200, s.cached["signals"])
+                    # Refresh in the request path only when there is nothing cached
+                    # yet; otherwise serve the snapshot and let the background
+                    # loop refresh it. This keeps a slow query off the request
+                    # latency path.
+                    resp, stale = engine.snapshot()
+                    if resp is None:
+                        err = engine.refresh()
+                        if err is not None:
+                            metrics.error()
+                            self.send_json(503, {"error": str(err)})
+                            return
+                        resp, stale = engine.snapshot()
+                    if stale:
+                        metrics.error()
+                    out = dict(resp["signals"])
+                    out["stale"] = stale
+                    out["data_as_of"] = engine.data_as_of()
+                    self.send_json(200, out)
                 elif path == "/api/v1/cointegration":
-                    try:
-                        data = engine.load()["diagnostics"]
-                    except _Stale as s:
-                        data = s.cached["diagnostics"]
+                    resp, stale = engine.snapshot()
+                    if resp is None:
+                        err = engine.refresh()
+                        if err is not None:
+                            metrics.error()
+                            self.send_json(503, {"error": str(err)})
+                            return
+                        resp, stale = engine.snapshot()
+                    if stale:
+                        metrics.error()
+                    data = dict(resp["diagnostics"])
                     requested = parse_qs(parsed.query).get("pair", [None])[0]
                     if requested:
                         pairs = [p for p in data["pairs"] if p["pair"] == requested]
@@ -146,6 +200,8 @@ def make_handler(engine, metrics):
                             self.send_json(400, {"error": "unknown pair"})
                             return
                         data = dict(data, pairs=pairs)
+                    data["stale"] = stale
+                    data["data_as_of"] = engine.data_as_of()
                     self.send_json(200, data)
                 elif path == "/metrics":
                     body = metrics.render(engine).encode()
@@ -173,6 +229,16 @@ def main():
     host = host or "0.0.0.0"
     engine = Engine(dsn)
     metrics = Metrics()
+    # Prime the cache before serving so the first request is not the one that
+    # pays for a cold 35-day scan. If the prime fails, the service still
+    # starts; endpoints return 503 until the background loop succeeds.
+    prime_err = engine.refresh()
+    if prime_err is not None:
+        print(f"warning: cold prime failed ({prime_err}); serving 503 until refresh succeeds",
+              flush=True)
+    stop = threading.Event()
+    refresher = threading.Thread(target=engine.refresh_loop, args=(stop,), daemon=True)
+    refresher.start()
     server = ThreadingHTTPServer((host, int(port)), make_handler(engine, metrics))
     print(f"{SERVICE} {VERSION} listening on {host}:{port}", flush=True)
     try:
@@ -180,6 +246,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.server_close()
 
 

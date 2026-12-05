@@ -7,12 +7,19 @@ import psycopg
 
 from .strategy import PAIRS
 
+# BARS_SQL resamples collected 1 Hz rows into CLOSED 4H ask buckets.
+#
+# The upper bound excludes the currently forming bucket. Including it made the
+# newest bar's "close" a mid-bucket snapshot, so the z-score and any entry
+# decision drifted within the 4H window and could flicker in and out on
+# partial data. Only completed buckets are tradable.
 BARS_SQL = """
 SELECT extract(epoch FROM date_bin('4 hours', ts_sec, to_timestamp(0)))::bigint AS t,
        symbol,
        (array_agg(ask ORDER BY ts_sec DESC))[1]::double precision AS ask
 FROM book_l1
 WHERE symbol = ANY(%s) AND ts_sec >= %s
+  AND ts_sec < date_bin('4 hours', now(), to_timestamp(0))
 GROUP BY 1, 2
 ORDER BY 1
 """
@@ -23,11 +30,12 @@ SELECT extract(epoch FROM date_bin('4 hours', ts_sec, to_timestamp(0)))::bigint 
        (array_agg(ask ORDER BY ts_sec DESC))[1]::double precision AS ask
 FROM book_l1
 WHERE symbol = ANY(%s) AND ts_sec >= %s AND ts_sec < %s
+  AND ts_sec < date_bin('4 hours', now(), to_timestamp(0))
 GROUP BY 1, 2
 ORDER BY 1
 """
 
-# Overlap re-fetched on every refresh so the forming bucket converges.
+# Overlap re-fetched on every refresh so the latest closed bucket converges.
 INCREMENTAL_OVERLAP = timedelta(hours=8)
 
 

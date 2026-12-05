@@ -1,4 +1,4 @@
-"""Unit tests for the cointegration turbulence guard (no network or DB)."""
+"""Unit tests for the residual turbulence guard (no network or DB)."""
 
 import os
 import sys
@@ -45,40 +45,46 @@ class GuardTests(unittest.TestCase):
         self.assertFalse(strategy.guard_blocks_entry(-5.0))
         self.assertFalse(strategy.guard_blocks_entry(float("nan")))
 
+    def test_deprecated_adf_alias_delegates(self):
+        import numpy as np
+        w = np.array([0.1, -0.2, 0.15, -0.1, 0.05, 0.0, 0.1, -0.05])
+        self.assertEqual(strategy.adf_stat(w), strategy.resid_tstat(w))
+
     def test_fixture_ends_on_fresh_entry(self):
         dfa, dfb = hump_fixture()
-        orig = strategy.adf_stat
+        orig = strategy.resid_tstat
         try:
-            strategy.adf_stat = lambda w: -5.0  # stationary: guard stays out
+            strategy.resid_tstat = lambda w: -5.0  # calm window: guard stays out
             sig = strategy.calculate_signal(dfa, dfb, CFG)
         finally:
-            strategy.adf_stat = orig
+            strategy.resid_tstat = orig
         self.assertEqual(sig["position"], -1)
         self.assertEqual(sig["state"], "SHORT_A_LONG_B")
         self.assertFalse(sig["guard_blocked"])
 
     def test_guard_blocks_fresh_entry(self):
         dfa, dfb = hump_fixture()
-        orig = strategy.adf_stat
+        orig = strategy.resid_tstat
         try:
-            strategy.adf_stat = lambda w: -0.5  # clearly non-stationary
+            strategy.resid_tstat = lambda w: -0.5  # turbulent window: guard blocks entry
             sig = strategy.calculate_signal(dfa, dfb, CFG)
         finally:
-            strategy.adf_stat = orig
+            strategy.resid_tstat = orig
         self.assertEqual(sig["position"], 0)
         self.assertEqual(sig["state"], "FLAT")
         self.assertTrue(sig["guard_blocked"])
         self.assertIn("guard", sig["reason"])
-        self.assertEqual(sig["adf_stat"], -0.5)
+        self.assertEqual(sig["resid_tstat"], -0.5)
+        self.assertEqual(sig["adf_stat"], -0.5)  # deprecated alias
 
     def test_stationary_window_keeps_entry(self):
         dfa, dfb = hump_fixture()
-        orig = strategy.adf_stat
+        orig = strategy.resid_tstat
         try:
-            strategy.adf_stat = lambda w: -5.0
+            strategy.resid_tstat = lambda w: -5.0
             sig = strategy.calculate_signal(dfa, dfb, CFG)
         finally:
-            strategy.adf_stat = orig
+            strategy.resid_tstat = orig
         self.assertEqual(sig["position"], -1)
         self.assertFalse(sig["guard_blocked"])
 
@@ -92,12 +98,12 @@ class GuardTests(unittest.TestCase):
         mult[-6:] = [1.01, 1.025, 1.045, 1.07, 1.055, 1.05]
         dfa = pd.DataFrame({"ask": b * mult}, index=idx)
         dfb = pd.DataFrame({"ask": b}, index=idx)
-        orig = strategy.adf_stat
+        orig = strategy.resid_tstat
         try:
-            strategy.adf_stat = lambda w: -0.5
+            strategy.resid_tstat = lambda w: -0.5
             sig = strategy.calculate_signal(dfa, dfb, CFG)
         finally:
-            strategy.adf_stat = orig
+            strategy.resid_tstat = orig
         # Position entered mid-window then exited at the zero cross; the
         # guard must not resurrect or freeze anything: last bar is FLAT
         # through the normal replay path.

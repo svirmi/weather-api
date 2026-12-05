@@ -20,20 +20,28 @@ PAIRS = [
 # Standard per-trade size in USDT. Leg B is scaled by the hedge beta.
 DEFAULT_NOTIONAL = 50.0
 
-ADF_5PCT = -2.86
+# Residual t-statistic bar for the turbulence guard. This is a one-lag AR(1)
+# t-statistic, NOT an augmented Dickey-Fuller statistic: no lagged difference
+# terms, no trend term, no lag selection — so Dickey-Fuller critical values do
+# not apply to it. Treat it as an ordinal turbulence score only.
+ADF_5PCT = -2.86  # Deprecated: kept so existing dashboards keep rendering.
 
-# Turbulence guard: block NEW entries when the trailing residual window is
-# clearly non-stationary. Exits always run. Calibrated 2026-12-02 on 180d of
+# Turbulence guard: block NEW entries when the trailing residual window scores
+# above this bar. Exits always run. Calibrated 2026-12-02 on 180d of
 # MEXC 4H bars: the three leaders sit below this bar on ~92-95% of trailing
-# windows, so it trims only the most non-reverting episodes. NOTE: this is
-# deliberately far laxer than the -2.86 diagnostic flag (leaders fail that
-# ~85% of trailing windows — gating on it would kill the book).
-GUARD_ADF_MAX = -1.0
+# windows, so it trims only the most non-reverting episodes. NOTE: this is a
+# tuned heuristic, not a stationarity test — these same leaders fail the -2.86
+# bar ~85% of the time, so gating on that would kill the book.
+GUARD_RESID_TSTAT_MAX = -1.0
+
+# Deprecated: the value named it an ADF statistic. Kept for callers that
+# reference it; behaviour is identical to GUARD_RESID_TSTAT_MAX.
+GUARD_ADF_MAX = GUARD_RESID_TSTAT_MAX
 
 
-def guard_blocks_entry(adf_value: float) -> bool:
+def guard_blocks_entry(tstat_value: float) -> bool:
     """True when a fresh entry must be suppressed by the turbulence guard."""
-    return math.isfinite(adf_value) and adf_value > GUARD_ADF_MAX
+    return math.isfinite(tstat_value) and tstat_value > GUARD_RESID_TSTAT_MAX
 
 
 def aligned_frame(bars_a: pd.DataFrame, bars_b: pd.DataFrame) -> pd.DataFrame:
@@ -108,7 +116,7 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
         "notional_a": DEFAULT_NOTIONAL, "notional_b": 0.0,
         "entry_z": cfg["entry_z"], "exit_z": cfg["exit_z"], "stop_z": cfg["stop_z"],
         "reason": "insufficient data",
-        "adf_stat": 0.0, "guard_blocked": False,
+        "resid_tstat": 0.0, "adf_stat": 0.0, "guard_blocked": False,
     }
     aligned = aligned_frame(bars_a, bars_b)
     if len(aligned) < 2 * cfg["lookback"]:
@@ -121,16 +129,16 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
     pos = int(positions.iloc[-1])
     beta = float(last["beta"])
     window = stats["residual"].iloc[-cfg["lookback"]:].to_numpy()
-    adf = adf_stat(window) if (len(window) >= 3 and np.isfinite(window).all()) else math.nan
+    tstat = resid_tstat(window) if (len(window) >= 3 and np.isfinite(window).all()) else math.nan
     guard_blocked = False
-    if pos != 0 and guard_blocks_entry(adf):
+    if pos != 0 and guard_blocks_entry(tstat):
         prev_pos = int(positions.iloc[-2]) if len(positions) >= 2 else 0
         if prev_pos == 0:
             # Fresh entry under a non-reverting window: stay flat, exits unaffected.
             pos = 0
             guard_blocked = True
     if guard_blocked:
-        reason = "cointegration guard: residual non-stationary"
+        reason = "turbulence guard: residual non-reverting"
     elif pos:
         reason = ""
     else:
@@ -146,14 +154,18 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
         "position": pos,
         "state": {1: "LONG_A_SHORT_B", -1: "SHORT_A_LONG_B", 0: "FLAT"}[pos],
         "reason": reason,
-        "adf_stat": float(adf) if math.isfinite(adf) else 0.0,
+        "resid_tstat": float(tstat) if math.isfinite(tstat) else 0.0,
+        "adf_stat": float(tstat) if math.isfinite(tstat) else 0.0,  # deprecated alias
         "guard_blocked": guard_blocked,
     })
     return out
 
 
-def adf_stat(residual: np.ndarray) -> float:
-    """Simplified ADF t-stat with one lag and constant."""
+def resid_tstat(residual: np.ndarray) -> float:
+    """One-lag residual t-statistic (slope-1)/se from a regression of r_t on
+    r_{t-1}. Mirrors the Go engine, but it is not an augmented Dickey-Fuller
+    test: no lagged differences, trend term or lag selection, so Dickey-Fuller
+    critical values do not apply. Treat the result as an ordinal score."""
     x, y = residual[:-1], residual[1:]
     if len(x) < 3:
         return math.nan
@@ -168,13 +180,20 @@ def adf_stat(residual: np.ndarray) -> float:
     return float((coeffs[1] - 1) / se) if se > 0 else math.nan
 
 
+# Deprecated: the name claimed a rigor this estimator does not have. Kept so
+# existing dashboards and tests keep rendering; new code uses resid_tstat.
+def adf_stat(residual: np.ndarray) -> float:
+    """Deprecated alias of resid_tstat."""
+    return resid_tstat(residual)
+
+
 def diagnose_pair(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict:
     """Realtime cointegration diagnostics for one pair."""
     out = {
         "pair": cfg["id"], "from": 0, "to": 0, "bars": 0,
         "hedge_beta": 0.0, "alpha": 0.0, "correlation": 0.0, "residual": 0.0,
-        "z": 0.0, "ar1": 0.0, "half_life_bars": 0.0, "adf_stat": 0.0,
-        "stationary": False, "reason": "insufficient data",
+        "z": 0.0, "ar1": 0.0, "half_life_bars": 0.0, "resid_tstat": 0.0,
+        "adf_stat": 0.0, "reason": "insufficient data",
     }
     aligned = aligned_frame(bars_a, bars_b)
     lookback = cfg["lookback"]
@@ -191,7 +210,7 @@ def diagnose_pair(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict
     denom = float((xv**2).sum())
     ar1 = float((xv * (y - y.mean())).sum() / denom) if denom > 0 else math.nan
     half_life = -math.log(2) / math.log(ar1) if 0 < ar1 < 1 else math.nan
-    adf = adf_stat(window)
+    tstat = resid_tstat(window)
     out.update({
         "from": int(aligned.index[-lookback]),
         "to": int(aligned.index[-1]),
@@ -203,8 +222,8 @@ def diagnose_pair(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict
         "z": float(last["z"]) if np.isfinite(last["z"]) else 0.0,
         "ar1": ar1,
         "half_life_bars": half_life,
-        "adf_stat": adf,
-        "stationary": bool(adf < ADF_5PCT) if np.isfinite(adf) else False,
+        "resid_tstat": tstat,
+        "adf_stat": tstat,  # deprecated alias
         "reason": "",
     })
     return out
