@@ -4,12 +4,12 @@
 | Pair | Live config | Status |
 |---|---|---|
 | XAU/XAG | 60/2.0, z-score | OOS-positive both venues; steadiest book |
-| XPT/XPD | 30/2.2, z-score | OOS-positive both venues; earliest live (~Dec 9); params wander — Dec-9 own-data check decides final lookback |
+| XPT/XPD | 30/2.2, z-score | CONDITIONAL: OOS-positive both venues but pain 1.47 and fresh-window OOS decayed +0.57 → +0.15 (Dec-6 re-run). Earliest live (~Dec 9). Dec-9 own-data check decides: hold at small size or demote |
 
 ## Satellite (live signals, $50/trade, never core-sized)
 | Pair | Live config | Status |
 |---|---|---|
-| OP/AVAX | 90/2.4, z-score (range-breakout variant endorsed) | OOS-positive both venues + both entry rules; ~2 trades/mo; gap risk acknowledged |
+| OP/AVAX | 90/2.4, z-score (range-breakout variant endorsed) | OOS-positive both venues + both entry rules; ~2 trades/mo; gap risk acknowledged. Draft STRATEGY_PLAN proposed monitor-only — overruled for now: two-venue + two-variant evidence stands until Feb own-data WF says otherwise |
 
 ## Validated, waiting for our bars (collect, no signals yet)
 | Pair | Candidate config | Status |
@@ -19,6 +19,9 @@
 
 ## Prospects (MEXC-only, need Binance validation)
 OP/NEAR, ARB/SOL, NEAR/APT, AVAX/NEAR, OP/SOL — screened 2026-12-02, mixed OOS, small samples.
+
+## Parked: failed the gate, not promoted (do not screen further without a slower strategy)
+XAU/XPT — no-confirmation variant +2.72/12 trades looked alive on MEXC, but gate FAILs at every lookback (HL 15–17 bars: slow rotation, same disease as ADA/KO/PEP). The no-confirmation entry rule itself stays an experiment: it changes the live engine's core rule and needs all-pairs validation, not one pair's screen.
 
 ## Rejected (do not revisit without new evidence)
 XAG/XPT (shared legs, no diversification) · SILVER/XPD (OOS-negative) · SILVER_USD1/*, GLD/XAU (same-asset dust) · KO/PEP, Brent/WTI, SPY/QQQ (sub-cost variance) · ADA/SOL, LTC/ALGO, AVAX/SOL, NEAR/SOL, APT/SOL (rotation trenders) · SPY/XAU (unvalidatable) · 1m intraday (no edge) · raw-ratio entries, ADF/vol gates (tested, lose).
