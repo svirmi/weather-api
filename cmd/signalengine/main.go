@@ -27,7 +27,7 @@ const (
 	defaultAddr     = ":9093"
 	shutdownTimeout = 5 * time.Second
 	serviceName     = "signal-engine"
-	version         = "0.2.0-signals"
+	version         = "0.2.1-signals"
 	historyDays     = 35 // >= 2 * max lookback (90 4H bars = 15 days)
 	cacheTTL        = 60 * time.Second
 	// refreshInterval is how often the background loop rebuilds the snapshot.
