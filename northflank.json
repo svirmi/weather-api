@@ -158,7 +158,7 @@
                     }
                   },
                   "runtimeEnvironment": {
-                    "SYMBOLS": "XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT",
+                    "SYMBOLS": "XAUUSDT,XAGUSDT,XPTUSDT,XPDUSDT,OPUSDT,AVAXUSDT,APTUSDT,ARBUSDT",
                     "RETENTION_DAYS": "60",
                     "LOG_LEVEL": "info"
                   },
