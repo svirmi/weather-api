@@ -29,4 +29,9 @@ XAG/XPT (shared legs, no diversification) · SILVER/XPD (OOS-negative) · SILVER
 ## Operating rules
 - $50/trade fixed; ratchet +$10 per +$25 profit, cap $100, only after all live pairs are signaling.
 - New pair needs: gate PASS + 2-venue OOS-positive + pain ratio < 1 + both legs liquid (<4 bps) before live signals.
+- Execution (verified 2026-12-09 vs MEXC contract specs): integer contracts (`volScale: 0`), min 1 lot/leg.
+  All live legs clear minimums by >10x at $50 (smallest leg XPD ~28 lots; smallest minimum <$4).
+  Binding constraint is top-of-book depth (XPT p50 ~$214), not minimums. Floor: below ~$10/trade
+  the 1-lot granularity starts distorting the hedge. Crypto legs currently zero taker fee;
+  metals 2bps = as modeled — re-check fee schedule before live size.
 - Numbers behind this roster: `LEADERS_BASELINE.md` (pinned tag `leaders-baseline-2026-12-02`), `BINANCE_VALIDATION.md`, `BINANCE_VALIDATION_ALTS.md`, `ALT_L1_SCREEN.md`.
