@@ -18,8 +18,6 @@ gaps between checks lose nothing.
 - Realized ≈ +$0.41 net (target was +$0.41). Held ~2–4 days.
 - Post-exit state (Dec 14): z = +0.97 and rising; a +2.2 tag-and-turn would flip SHORT.
 
-## Closed tickets
-
 ### #1 — XPT/XPD SHORT XPT / LONG XPD (emulated 2026-12-09) — CLOSED WIN
 - Entry mark: z = 2.65 (≥ entry 2.2), beta 0.54. NOTE: front-ran the
   crossing-back confirmation (engine itself still FLAT awaiting the turn)
