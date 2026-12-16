@@ -11,10 +11,10 @@ func TestDefaultSymbolsIncludeCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(c.Symbols) != 9 {
+	if len(c.Symbols) != 7 {
 		t.Fatalf("got %d symbols: %v", len(c.Symbols), c.Symbols)
 	}
-	want := map[string]bool{"XAUUSDT": true, "XAGUSDT": true, "XPTUSDT": true, "XPDUSDT": true, "OPUSDT": true, "AVAXUSDT": true, "APTUSDT": true, "ARBUSDT": true, "NEARUSDT": true}
+	want := map[string]bool{"XPTUSDT": true, "XPDUSDT": true, "OPUSDT": true, "AVAXUSDT": true, "APTUSDT": true, "ARBUSDT": true, "NEARUSDT": true}
 	for _, s := range c.Symbols {
 		if !want[s] {
 			t.Fatalf("unexpected symbol %q", s)

@@ -98,9 +98,9 @@ value if the downstream joins actually need it.
 `retention --once` or the hourly partition manager drops partitions whose
 entire UTC day ends before `now - RETENTION_DAYS`, and creates
 `PARTITION_AHEAD_DAYS` future partitions. Today's partition is never dropped.
-Production uses `RETENTION_DAYS=60` (six symbols, ~31 M rows); monitor
-`pg_total_relation_size('book_l1')` against the addon's 6 GB cap and drop to 45
-if it approaches ~5 GB.
+Production collects seven symbols (`XAUUSDT`/`XAGUSDT` delisted 2026-12-16)
+with `RETENTION_DAYS=60` (~36 M rows); monitor `pg_total_relation_size('book_l1')`
+against the addon's 6 GB cap and drop to 45 if it approaches ~5 GB.
 
 ## Graceful shutdown
 
