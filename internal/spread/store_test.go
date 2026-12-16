@@ -102,11 +102,11 @@ func TestSQLGuards(t *testing.T) {
 }
 
 func TestArgs(t *testing.T) {
-	pair, _ := ParsePair("XAU-XAG")
+	pair, _ := ParsePair("OP-APT")
 	from := time.Unix(100, 0).UTC()
 	to := time.Unix(200, 0).UTC()
 	ha := HistoryArgs(pair, from, to, "1 minute")
-	if len(ha) != 5 || ha[0] != "XAUUSDT" || ha[1] != "XAGUSDT" || ha[4] != "1 minute" {
+	if len(ha) != 5 || ha[0] != "OPUSDT" || ha[1] != "APTUSDT" || ha[4] != "1 minute" {
 		t.Errorf("HistoryArgs = %#v", ha)
 	}
 	la := LiveArgs(pair, 123)
@@ -114,7 +114,7 @@ func TestArgs(t *testing.T) {
 		t.Errorf("LiveArgs = %#v", la)
 	}
 	na := LatestArgs(pair)
-	if len(na) != 2 || na[0] != "XAUUSDT" {
+	if len(na) != 2 || na[0] != "OPUSDT" {
 		t.Errorf("LatestArgs = %#v", na)
 	}
 }

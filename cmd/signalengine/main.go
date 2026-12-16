@@ -186,7 +186,7 @@ func newHandler(eng *engine, st *httpState) http.Handler {
 	})
 	mux.HandleFunc("/api/v1/info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, info{Service: serviceName, Version: version,
-			Purpose: "read-only pair signals for the four collected pairs"})
+			Purpose: "read-only pair signals for the four configured pairs"})
 	})
 	mux.HandleFunc("/api/v1/signals", func(w http.ResponseWriter, r *http.Request) {
 		// Refresh in the request path only when there is nothing cached yet;

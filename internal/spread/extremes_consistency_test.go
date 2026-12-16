@@ -67,7 +67,7 @@ func TestNestedWindowsAreConsistent(t *testing.T) {
 	var prev *ExtremesResponse
 	for _, rangeID := range order {
 		rec := request(t, mux, http.MethodGet,
-			"/api/v1/spread/extremes/fresh?pair=XAU-XAG&range="+rangeID)
+			"/api/v1/spread/extremes/fresh?pair=OP-APT&range="+rangeID)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", rangeID, rec.Code, rec.Body.String())
 		}

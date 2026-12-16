@@ -5,16 +5,16 @@
 set -uo pipefail
 
 BASE="${RAWPROXY_URL:-https://p01--weather-api--cn5bkwlzyqr9.code.run}"
-PAIR="${PAIR:-XAU-XAG}"
+PAIR="${PAIR:-XPT-XPD}"
 python3 - "$BASE" "$PAIR" <<'PY'
 import json, sys, time, urllib.request, urllib.error
 
 BASE, PAIR = sys.argv[1].rstrip("/"), sys.argv[2]
 LEGS = {
-    "XAU-XAG": ("XAUUSDT", "XAGUSDT"),
     "XPT-XPD": ("XPTUSDT", "XPDUSDT"),
-    "XAG-XPT": ("XAGUSDT", "XPTUSDT"),
     "OP-AVAX": ("OPUSDT", "AVAXUSDT"),
+    "OP-APT": ("OPUSDT", "APTUSDT"),
+    "OP-NEAR": ("OPUSDT", "NEARUSDT"),
 }
 WINDOWS = {"1h": 3600, "8h": 8 * 3600, "1d": 86400, "7d": 7 * 86400, "45d": 45 * 86400}
 ORDER = ["1h", "8h", "1d", "7d", "45d"]

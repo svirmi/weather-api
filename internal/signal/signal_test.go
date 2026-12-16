@@ -76,6 +76,16 @@ func TestAllReturnsFourPairs(t *testing.T) {
 	if len(Configs) != 4 {
 		t.Fatalf("len(Configs) = %d, want 4", len(Configs))
 	}
+	want := map[string]bool{"XPT-XPD": true, "OP-AVAX": true, "OP-APT": true, "OP-NEAR": true}
+	for _, c := range Configs {
+		if !want[c.ID] {
+			t.Errorf("unexpected live pair %q", c.ID)
+		}
+		delete(want, c.ID)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing live pairs: %v", want)
+	}
 	out := All(map[string][]Bar{})
 	if len(out) != 4 {
 		t.Fatalf("All() returned %d signals, want 4", len(out))

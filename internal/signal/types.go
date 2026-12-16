@@ -17,9 +17,9 @@ type PairConfig struct {
 // Configs is the v1 surface: exactly the pairs the collector stores.
 var Configs = []PairConfig{
 	{ID: "XPT-XPD", Num: "XPTUSDT", Den: "XPDUSDT", Lookback: 30, EntryZ: 2.2, ExitZ: 0, StopZ: 3.5},
-	{ID: "XAU-XAG", Num: "XAUUSDT", Den: "XAGUSDT", Lookback: 60, EntryZ: 2.0, ExitZ: 0, StopZ: 3.5},
-	{ID: "XAG-XPT", Num: "XAGUSDT", Den: "XPTUSDT", Lookback: 90, EntryZ: 2.2, ExitZ: 0, StopZ: 3.5},
 	{ID: "OP-AVAX", Num: "OPUSDT", Den: "AVAXUSDT", Lookback: 90, EntryZ: 2.4, ExitZ: 0, StopZ: 3.5},
+	{ID: "OP-APT", Num: "OPUSDT", Den: "APTUSDT", Lookback: 30, EntryZ: 2.0, ExitZ: 0, StopZ: 3.5},
+	{ID: "OP-NEAR", Num: "OPUSDT", Den: "NEARUSDT", Lookback: 90, EntryZ: 2.0, ExitZ: 0, StopZ: 3.5},
 }
 
 // Bar is one resampled 4H close (last ask in the bucket).

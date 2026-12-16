@@ -31,6 +31,9 @@ var Symbols = map[string]bool{
 	"XPDUSDT":  true,
 	"OPUSDT":   true,
 	"AVAXUSDT": true,
+	"APTUSDT":  true,
+	"ARBUSDT":  true,
+	"NEARUSDT": true,
 }
 
 // Row is one raw book_l1 observation. Timestamps are epoch seconds.

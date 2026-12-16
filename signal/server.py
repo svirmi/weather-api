@@ -159,7 +159,7 @@ def make_handler(engine, metrics):
                 elif path == "/api/v1/info":
                     self.send_json(200, {
                         "service": SERVICE, "version": VERSION, "git_sha": GIT_SHA,
-                        "purpose": "read-only pair signals for the four collected pairs",
+                        "purpose": "read-only pair signals for the four configured pairs",
                     })
                 elif path == "/api/v1/signals":
                     # Refresh in the request path only when there is nothing cached

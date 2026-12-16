@@ -10,12 +10,12 @@ page, DB smoke test and deployment pending.
 ## 1. Goal and scope
 
 Build a local HTML + JavaScript page that visualizes **ask-to-ask ratios** between
-the two pairs captured by the 1 Hz L1 pilot:
+the pairs captured by the 1 Hz L1 pilot:
 
-- **Gold / Silver:** `XAUUSDT / XAGUSDT`
 - **Platinum / Palladium:** `XPTUSDT / XPDUSDT`
-- **Silver / Platinum:** `XAGUSDT / XPTUSDT`
 - **OP / AVAX:** `OPUSDT / AVAXUSDT`
+- **OP / Aptos:** `OPUSDT / APTUSDT`
+- **OP / NEAR:** `OPUSDT / NEARUSDT`
 
 The pilot's deployed Go collector is the data owner, but this tool must not modify
 or endanger it. Data is served by a **new small read-only Go service** that is run
@@ -52,7 +52,7 @@ The stability rules that keep future development out of the collector are in
 | column | type | meaning |
 |---|---|---|
 | `ts_sec` | `timestamptz` | UTC second-truncated **cycle boundary**; PK with `symbol` |
-| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`, `OPUSDT`, `AVAXUSDT` |
+| `symbol` | `text` | one of `XAUUSDT`, `XAGUSDT`, `XPTUSDT`, `XPDUSDT`, `OPUSDT`, `AVAXUSDT`, `APTUSDT`, `ARBUSDT`, `NEARUSDT` |
 | `exch_time` | `timestamptz` | exchange bookTicker transaction time; can be ~14–75 s stale for XPT |
 | `bid`, `bid_qty`, `ask`, `ask_qty` | `numeric(20,8)` | resting L1 top-of-book price and size |
 
@@ -100,10 +100,10 @@ response; the page breaks the line at gaps and **never interpolates**. The bucke
 
 | API `pair` | Numerator | Denominator | UI label |
 |---|---|---|---|
-| `XAU-XAG` | `XAUUSDT` | `XAGUSDT` | Gold / Silver |
 | `XPT-XPD` | `XPTUSDT` | `XPDUSDT` | Platinum / Palladium |
-| `XAG-XPT` | `XAGUSDT` | `XPTUSDT` | Silver / Platinum |
 | `OP-AVAX` | `OPUSDT` | `AVAXUSDT` | OP / AVAX |
+| `OP-APT` | `OPUSDT` | `APTUSDT` | OP / Aptos |
+| `OP-NEAR` | `OPUSDT` | `NEARUSDT` | OP / NEAR |
 
 The first symbol is always the numerator, matching the labels in the sketch.
 
@@ -199,14 +199,14 @@ oldest visible buckets are limited by pilot start, not by partition drops.
 
 Query parameters:
 
-- `pair` (required): `XAU-XAG`, `XPT-XPD`, `XAG-XPT`, or `OP-AVAX`.
+- `pair` (required): `XPT-XPD`, `OP-AVAX`, `OP-APT`, or `OP-NEAR`.
 - `range` (required): one of `45d`, `7d`, `1d`, `8h`, `1h`.
 
 Response `200`:
 
 ```json
 {
-  "pair": "XAU-XAG",
+  "pair": "XPT-XPD",
   "range": "1h",
   "bucketSec": 1,
   "asOf": 1764340800,
@@ -239,7 +239,7 @@ Response `200`:
 
 ```json
 {
-  "pair": "XAU-XAG",
+  "pair": "XPT-XPD",
   "cursor": 1764340800,
   "pollMs": 1000,
   "latest": {
@@ -411,9 +411,9 @@ JavaScript, plain `<canvas>` rendering, no CDN, no build step. Open via
 ### 8.2 Layout (matches the sketch)
 
 1. Header: title `Pair Spread · 1 Hz L1 feed`; pair toggle buttons
-   `Gold / Silver` and `Platinum / Palladium`; status dot at top right.
-2. A compact current-ratio badge for the active pair, e.g. `XAU/XAG 85.123456`.
-3. Three pair columns: XAU over XAG, XPT over XPD, XPT over COPPER. Each leg shows the latest
+   `Platinum / Palladium`, `OP / AVAX`, `OP / Aptos`, `OP / NEAR`; status dot at top right.
+2. A compact current-ratio badge for the active pair, e.g. `XPT/XPD 428.123456`.
+3. Four pair columns: XPT over XPD, OP over AVAX, OP over APT, OP over NEAR. Each leg shows the latest
    **ask** and its age from `ts_sec`; empty state shows `no data` /
    `no rows in table`.
 4. Chart panel: range buttons `45D 7D 1D 8H 1H LIVE`, main ratio line with

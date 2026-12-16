@@ -154,8 +154,8 @@ for `DB_DSN` if a platform injects that name instead.
 The `signal/` Python package plus `Dockerfile.signal` build the signal engine
 on port 9093 with `/healthz`, `/metrics`, `/api/v1/info`, `/api/v1/signals` and
 `/api/v1/cointegration`. It reads `book_l1` with a read-only connection,
-resamples to 4H ask closes, and emits the current state for all four collected
-pairs (XPT/XPD, XAU/XAG, XAG/XPT, OP/AVAX) using the shared Python strategy. It
+resamples to 4H ask closes, and emits the current state for all four configured
+pairs (XPT/XPD, OP/AVAX, OP/APT, OP/NEAR) using the shared Python strategy. It
 writes nothing and places no orders. Signals and diagnostics are cached 60 s.
 Bar fetches are incremental: a full 35-day scan runs once on cold start, then
 each refresh re-scans only the 8-hour overlap window plus new rows and merges
@@ -212,10 +212,10 @@ same public URL as `/healthz` and `/metrics`, for example:
 - `/api/v1/sessions`.
 
 The pair-spread API used by `tools/spread-view/index.html` is also mounted on
-the same server: `/api/v1/spread?pair=XAU-XAG&range=1d` and
-`/api/v1/spread/live?pair=XAU-XAG&after=<ts>`. Extremes (min/max ask/ask ratio
+the same server: `/api/v1/spread?pair=XPT-XPD&range=1d` and
+`/api/v1/spread/live?pair=XPT-XPD&after=<ts>`. Extremes (min/max ask/ask ratio
 with both ask prices, ask basis, earliest-`ts_sec` tie-break) are at
-`/api/v1/spread/extremes?pair=XAU-XAG&range=1d`; periods are the same chart
+`/api/v1/spread/extremes?pair=XPT-XPD&range=1d`; periods are the same chart
 presets. The dashboard now uses the uncached
 `/api/v1/spread/extremes/fresh?...` for its markers and per-pair cells so they
 never lag a new raw extreme; it is limited to 2 req/s (burst 4) and retries on
@@ -223,7 +223,7 @@ never lag a new raw extreme; it is limited to 2 req/s (burst 4) and retries on
 20 req/s limit. Open the page directly — it defaults to the deployed public
 URL, or override with `?api=<base-url>`.
 The same page is now a compact dashboard: four pair columns (numerator above
-denominator: XAU/XAG, XPT/XPD, XAG/XPT, OP/AVAX) built from `/api/v1/rows`,
+denominator: XPT/XPD, OP/AVAX, OP/APT, OP/NEAR) built from `/api/v1/rows`,
 each carrying its own true min/max extremes, range % and gap from
 `/api/v1/spread/extremes`; a fifth column holds the 1 h health strip from
 `/api/v1/stats` (refreshed every 60 s to respect the rate limit). Chart markers
@@ -233,13 +233,14 @@ remains available. The page is embedded in the collector binary and served at
 `/chart` on the same public endpoint, so there is no separate static host and
 no need for the `?api=` override there.
 
-`/api/v1/signals` returns `as_of`, the six collected symbols, and one signal per
-pair with `state` (`FLAT`, `LONG_A_SHORT_B`, `SHORT_A_LONG_B`), `position`, latest
-4H-bar UTC `ts`, `z`, `hedge_beta`, both ask prices, `notional_a`/`notional_b`
-sized at the $50-per-trade standard (`notional_b = 50 × beta`), thresholds, and
-a reason when flat. Per-pair lookbacks/entries are fixed from the walk-forward
-screen: 30/2.2, 60/2.0, 90/2.2 and 90/2.4 (4H bars). With less than two full
-lookback windows, the state is `FLAT` with reason `insufficient data`.
+`/api/v1/signals` returns `as_of`, the six symbols used by the four signal
+pairs, and one signal per pair with `state` (`FLAT`, `LONG_A_SHORT_B`,
+`SHORT_A_LONG_B`), `position`, latest 4H-bar UTC `ts`, `z`, `hedge_beta`, both
+ask prices, `notional_a`/`notional_b` sized at the $50-per-trade standard
+(`notional_b = 50 × beta`), thresholds, and a reason when flat. Per-pair
+lookbacks/entries are fixed from the screen: 30/2.2, 90/2.4, 30/2.0 and 90/2.0
+(4H bars). With less than two full lookback windows, the state is `FLAT` with
+reason `insufficient data`.
 
 `/api/v1/cointegration?pair=XPT-XPD` (omit `pair` for all) exposes realtime
 diagnostics from the same cached bars: hedge beta/alpha, correlation, residual,

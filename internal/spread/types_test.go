@@ -10,10 +10,10 @@ func TestPairsAreFrozen(t *testing.T) {
 		t.Fatalf("len(Pairs) = %d, want 4", len(Pairs))
 	}
 	for _, tc := range []struct{ id, num, den string }{
-		{"XAU-XAG", "XAUUSDT", "XAGUSDT"},
 		{"XPT-XPD", "XPTUSDT", "XPDUSDT"},
-		{"XAG-XPT", "XAGUSDT", "XPTUSDT"},
 		{"OP-AVAX", "OPUSDT", "AVAXUSDT"},
+		{"OP-APT", "OPUSDT", "APTUSDT"},
+		{"OP-NEAR", "OPUSDT", "NEARUSDT"},
 	} {
 		p, err := ParsePair(tc.id)
 		if err != nil {

@@ -90,13 +90,13 @@ func TestHistoryContract(t *testing.T) {
 	}}}
 	_, mux := newTestHandler(store, &now)
 
-	rec := request(t, mux, http.MethodGet, "/api/v1/spread?pair=XAU-XAG&range=1h")
+	rec := request(t, mux, http.MethodGet, "/api/v1/spread?pair=OP-APT&range=1h")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	obj := object(t, rec)
 	assertKeys(t, obj, "pair", "range", "bucketSec", "asOf", "points")
-	if obj["pair"] != "XAU-XAG" || obj["range"] != "1h" {
+	if obj["pair"] != "OP-APT" || obj["range"] != "1h" {
 		t.Errorf("pair/range = %v/%v", obj["pair"], obj["range"])
 	}
 	if obj["bucketSec"] != float64(1) || obj["asOf"] != float64(now.Unix()) {
@@ -119,8 +119,8 @@ func TestExtremesContract(t *testing.T) {
 	_, mux := newTestHandler(store, &now)
 
 	// A history call for the same pair/range must not collide with extremes.
-	request(t, mux, http.MethodGet, "/api/v1/spread?pair=XAU-XAG&range=1d")
-	rec := request(t, mux, http.MethodGet, "/api/v1/spread/extremes?pair=XAU-XAG&range=1d")
+	request(t, mux, http.MethodGet, "/api/v1/spread?pair=OP-APT&range=1d")
+	rec := request(t, mux, http.MethodGet, "/api/v1/spread/extremes?pair=OP-APT&range=1d")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -135,7 +135,7 @@ func TestExtremesContract(t *testing.T) {
 		t.Errorf("min = %#v", min)
 	}
 
-	request(t, mux, http.MethodGet, "/api/v1/spread/extremes?pair=XAU-XAG&range=1d")
+	request(t, mux, http.MethodGet, "/api/v1/spread/extremes?pair=OP-APT&range=1d")
 	if store.extremesCalls != 1 {
 		t.Errorf("extremes calls = %d, want 1 (cached)", store.extremesCalls)
 	}
@@ -150,7 +150,7 @@ func TestFreshExtremesBypassesCache(t *testing.T) {
 	}
 	_, mux := newTestHandler(store, &now)
 	for i := 0; i < 2; i++ {
-		rec := request(t, mux, http.MethodGet, "/api/v1/spread/extremes/fresh?pair=XAU-XAG&range=1d")
+		rec := request(t, mux, http.MethodGet, "/api/v1/spread/extremes/fresh?pair=OP-APT&range=1d")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body.String())
 		}
@@ -207,7 +207,7 @@ func TestLiveContract(t *testing.T) {
 func TestLiveEmptyCursorAndNullLatest(t *testing.T) {
 	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	_, mux := newTestHandler(&fakeStore{}, &now)
-	rec := request(t, mux, http.MethodGet, "/api/v1/spread/live?pair=XAU-XAG&after=50")
+	rec := request(t, mux, http.MethodGet, "/api/v1/spread/live?pair=OP-APT&after=50")
 	obj := object(t, rec)
 	if rec.Code != http.StatusOK || obj["cursor"] != float64(50) {
 		t.Fatalf("status = %d, cursor = %v", rec.Code, obj["cursor"])
@@ -227,8 +227,8 @@ func TestValidationErrors(t *testing.T) {
 		name, target string
 	}{
 		{"pair", "/api/v1/spread?pair=NOPE&range=1h"},
-		{"range", "/api/v1/spread?pair=XAU-XAG&range=30d"},
-		{"after", "/api/v1/spread/live?pair=XAU-XAG&after=abc"},
+		{"range", "/api/v1/spread?pair=OP-APT&range=30d"},
+		{"after", "/api/v1/spread/live?pair=OP-APT&after=abc"},
 	} {
 		rec := request(t, mux, http.MethodGet, tc.target)
 		if rec.Code != http.StatusBadRequest {
@@ -242,7 +242,7 @@ func TestCacheAndMetrics(t *testing.T) {
 	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	store := &fakeStore{}
 	h, mux := newTestHandler(store, &now)
-	target := "/api/v1/spread?pair=XAU-XAG&range=1h"
+	target := "/api/v1/spread?pair=OP-APT&range=1h"
 
 	request(t, mux, http.MethodGet, target)
 	request(t, mux, http.MethodGet, target)

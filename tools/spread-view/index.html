@@ -106,20 +106,20 @@
 <header>
   <h1>Collector Dashboard · Pair Spread</h1>
   <div class="toggle">
-    <button id="pair-xau" data-pair="XAU-XAG">Gold / Silver</button>
     <button id="pair-xpt" data-pair="XPT-XPD">Platinum / Palladium</button>
-    <button id="pair-xagxpt" data-pair="XAG-XPT">Silver / Platinum</button>
     <button id="pair-opavax" data-pair="OP-AVAX">OP / AVAX</button>
+    <button id="pair-opapt" data-pair="OP-APT">OP / Aptos</button>
+    <button id="pair-opnear" data-pair="OP-NEAR">OP / NEAR</button>
   </div>
   <div class="badge" id="badge">—</div>
   <div id="status"><span class="dot"></span><span id="status-text">connecting…</span></div>
 </header>
 
 <div class="metrics">
-  <div class="pairbox" id="pairbox-xau"></div>
   <div class="pairbox" id="pairbox-xpt"></div>
-  <div class="pairbox" id="pairbox-xagxpt"></div>
   <div class="pairbox" id="pairbox-opavax"></div>
+  <div class="pairbox" id="pairbox-opapt"></div>
+  <div class="pairbox" id="pairbox-opnear"></div>
   <div class="service" id="health">health: connecting…</div>
 </div>
 
@@ -146,10 +146,10 @@ const API = params.get("api") || "https://p01--weather-api--cn5bkwlzyqr9.code.ru
 document.getElementById("api-base").textContent = API;
 
 const PAIRS = {
-  "XAU-XAG": { label: "Gold / Silver", num: "XAUUSDT", den: "XAGUSDT", short: "XAU/XAG" },
   "XPT-XPD": { label: "Platinum / Palladium", num: "XPTUSDT", den: "XPDUSDT", short: "XPT/XPD" },
-  "XAG-XPT": { label: "Silver / Platinum", num: "XAGUSDT", den: "XPTUSDT", short: "XAG/XPT" },
-  "OP-AVAX": { label: "OP / AVAX", num: "OPUSDT", den: "AVAXUSDT", short: "OP/AVAX" }
+  "OP-AVAX": { label: "OP / AVAX", num: "OPUSDT", den: "AVAXUSDT", short: "OP/AVAX" },
+  "OP-APT": { label: "OP / Aptos", num: "OPUSDT", den: "APTUSDT", short: "OP/APT" },
+  "OP-NEAR": { label: "OP / NEAR", num: "OPUSDT", den: "NEARUSDT", short: "OP/NEAR" }
 };
 const RANGES = [
   { id: "45d", bucketSec: 900 },
@@ -162,7 +162,7 @@ const RANGES = [
 const MAX_LIVE_POINTS = 300;
 
 const state = {
-  pair: "XAU-XAG",
+  pair: "XPT-XPD",
   range: "LIVE",
   history: [],
   bucketSec: 1,
@@ -337,8 +337,8 @@ function renderPairExtremes(pid) {
 function renderCards() {
   const nowSec = Math.floor(Date.now() / 1000);
   for (const [pid, boxID] of [
-    ["XAU-XAG", "pairbox-xau"], ["XPT-XPD", "pairbox-xpt"],
-    ["XAG-XPT", "pairbox-xagxpt"], ["OP-AVAX", "pairbox-opavax"]
+    ["XPT-XPD", "pairbox-xpt"], ["OP-AVAX", "pairbox-opavax"],
+    ["OP-APT", "pairbox-opapt"], ["OP-NEAR", "pairbox-opnear"]
   ]) {
     const p = PAIRS[pid];
     const el = $(boxID);
@@ -361,7 +361,7 @@ function renderCards() {
 
 async function pollL1() {
   const now = Math.floor(Date.now() / 1000);
-  const symbols = ["XAUUSDT", "XAGUSDT", "XPTUSDT", "XPDUSDT", "OPUSDT", "AVAXUSDT"];
+  const symbols = [...new Set(Object.values(PAIRS).flatMap((p) => [p.num, p.den]))];
   try {
     const responses = await Promise.all(symbols.map((sym) =>
       getJSON(API + "/api/v1/rows?symbol=" + sym + "&from=" + (now - 600) +
@@ -436,7 +436,7 @@ async function loadExtremes() {
 }
 
 function legNames(pairId) {
-  const p = PAIRS[pairId] || PAIRS["XAU-XAG"];
+  const p = PAIRS[pairId] || PAIRS["XPT-XPD"];
   return [p.num.replace(/USDT$/, ""), p.den.replace(/USDT$/, "")];
 }
 

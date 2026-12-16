@@ -12,9 +12,9 @@ import pandas as pd
 
 PAIRS = [
     {"id": "XPT-XPD", "num": "XPTUSDT", "den": "XPDUSDT", "lookback": 30, "entry_z": 2.2, "exit_z": 0.0, "stop_z": 3.5},
-    {"id": "XAU-XAG", "num": "XAUUSDT", "den": "XAGUSDT", "lookback": 60, "entry_z": 2.0, "exit_z": 0.0, "stop_z": 3.5},
-    {"id": "XAG-XPT", "num": "XAGUSDT", "den": "XPTUSDT", "lookback": 90, "entry_z": 2.2, "exit_z": 0.0, "stop_z": 3.5},
     {"id": "OP-AVAX", "num": "OPUSDT", "den": "AVAXUSDT", "lookback": 90, "entry_z": 2.4, "exit_z": 0.0, "stop_z": 3.5},
+    {"id": "OP-APT", "num": "OPUSDT", "den": "APTUSDT", "lookback": 30, "entry_z": 2.0, "exit_z": 0.0, "stop_z": 3.5},
+    {"id": "OP-NEAR", "num": "OPUSDT", "den": "NEARUSDT", "lookback": 90, "entry_z": 2.0, "exit_z": 0.0, "stop_z": 3.5},
 ]
 
 # Standard per-trade size in USDT. Leg B is scaled by the hedge beta.
