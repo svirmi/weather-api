@@ -19,6 +19,7 @@
 
 ## Prospects (MEXC-only, need Binance validation)
 OP/NEAR, ARB/SOL, NEAR/APT, AVAX/NEAR, OP/SOL — screened 2026-12-02, mixed OOS, small samples.
+ETH/XRP — watchlist 2026-12-16 (from 3-mo daily screen): MEXC 4H gate PASS (ADF −6.91, HL 7.07 bars, resid/cost 21.8×), full-sample 60/2.0 +$9.86 / DD −$3.57 / 12 trades, but WF OOS only +$0.89 / DD −$3.57 / 5 trades (folds +0.49/−2.03/+2.43). Marginal — needs Binance validation and own collector data; ETHUSDT/XRPUSDT not collected yet. Remind at next check.
 
 ## Parked: failed the gate, not promoted (do not screen further without a slower strategy)
 XAU/XPT — no-confirmation variant +2.72/12 trades looked alive on MEXC, but gate FAILs at every lookback (HL 15–17 bars: slow rotation, same disease as ADA/KO/PEP). The no-confirmation entry rule itself stays an experiment: it changes the live engine's core rule and needs all-pairs validation, not one pair's screen.
