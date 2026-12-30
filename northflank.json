@@ -255,10 +255,10 @@
                       "type": "livenessProbe",
                       "path": "/healthz",
                       "port": 9093,
-                      "initialDelaySeconds": 15,
+                      "initialDelaySeconds": 60,
                       "periodSeconds": 30,
                       "timeoutSeconds": 3,
-                      "failureThreshold": 3
+                      "failureThreshold": 20
                     }
                   ],
                   "buildConfiguration": {
