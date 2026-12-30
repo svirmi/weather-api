@@ -167,7 +167,10 @@ can refuse to trade on a stale snapshot. On refresh failure the previous
 snapshot is served stale and counted, instead of failing every request.
 The residual turbulence score is exposed as `resid_tstat` (with `adf_stat`
 kept as a deprecated alias); it is a tuned heuristic, not a stationarity
-test, and no `stationary` flag is emitted.
+test, and no `stationary` flag is emitted. The guard is evaluated on every
+fresh entry bar during replay: a suppressed entry stays flat and is
+re-checked on the next bar, so it cannot reappear without passing the guard.
+Held positions and exits are never blocked.
 `Dockerfile.signal` is a **drop-in replacement**: the Northflank path stays
 `/Dockerfile.signal`; the old Go implementation in `cmd/signalengine` and
 `internal/signal` is retained only as rollback.

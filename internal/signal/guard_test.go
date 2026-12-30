@@ -40,6 +40,37 @@ func TestAdfStatStationaryVsTrend(t *testing.T) {
 	}
 }
 
+func TestGuardBlockedEntryDoesNotReappearNextBar(t *testing.T) {
+	// Port of signal/tests/test_guard.py hump fixture: a triangular bump in
+	// A leaves two consecutive crossing-back SHORT entries while the trailing
+	// residual window is non-reverting (tstat > -1). Both bars must stay flat,
+	// not let the second bar bypass the guard via the prior unguarded entry.
+	cfg := PairConfig{ID: "T", Lookback: 10, EntryZ: 2, ExitZ: 0, StopZ: 3.5}
+	const n = 80
+	askA := make([]float64, n-3)
+	askB := make([]float64, n-3)
+	for i := range askA {
+		b := 100 + float64(i)*0.02 + math.Sin(float64(i)/3)*0.15
+		mult := 1.0
+		if i >= n-6 {
+			mult = []float64{1.01, 1.025, 1.045, 1.07, 1.055, 1.05}[i-(n-6)]
+		}
+		askA[i] = b * mult
+		askB[i] = b
+	}
+	a, b := bars(askA, askB)
+	s := Calculate(cfg, a, b)
+	if s.Position != 0 || s.State != "FLAT" {
+		t.Fatalf("blocked entry reappeared: %+v", s)
+	}
+	if !s.GuardBlocked {
+		t.Fatalf("guard_blocked = false, want true: %+v", s)
+	}
+	if s.AdfStat <= GuardResidTStatMax {
+		t.Fatalf("adf_stat = %v, want above guard bar %v", s.AdfStat, GuardResidTStatMax)
+	}
+}
+
 func TestCalculateExposesAdfAndGuardFields(t *testing.T) {
 	cfg := PairConfig{ID: "T", Lookback: 10, EntryZ: 2, ExitZ: 0, StopZ: 3.5}
 	askA := make([]float64, 60)

@@ -13,6 +13,18 @@ sys.path.insert(0, ROOT)
 from signal import strategy
 
 
+def hump_data():
+    """Full synthetic bars with a triangular bump in A near the end."""
+    n = 80
+    idx = np.arange(1767225600, 1767225600 + n * 14400, 14400)
+    b = 100 + np.arange(n) * 0.02 + np.sin(np.arange(n) / 3) * 0.15
+    mult = np.ones(n)
+    mult[-6:] = [1.01, 1.025, 1.045, 1.07, 1.055, 1.05]
+    dfa = pd.DataFrame({"ask": b * mult}, index=idx)
+    dfb = pd.DataFrame({"ask": b}, index=idx)
+    return dfa, dfb
+
+
 def hump_fixture():
     """Synthetic bars whose replay ends on a fresh SHORT entry.
 
@@ -20,14 +32,7 @@ def hump_fixture():
     down while still above +2, so the last bar is a crossing-back entry
     with previous position FLAT.
     """
-    n = 80
-    idx = np.arange(1767225600, 1767225600 + n * 14400, 14400)
-    b = 100 + np.arange(n) * 0.02 + np.sin(np.arange(n) / 3) * 0.15
-    mult = np.ones(n)
-    mult[-6:] = [1.01, 1.025, 1.045, 1.07, 1.055, 1.05]
-    a = b * mult
-    dfa = pd.DataFrame({"ask": a}, index=idx)
-    dfb = pd.DataFrame({"ask": b}, index=idx)
+    dfa, dfb = hump_data()
     # Last-8 z: [-0.79 -1.42 2.85 2.22 2.08 2.08 -1.73 -1.92];
     # truncating at the 2.22 bar leaves a fresh entry on the last bar.
     return dfa.iloc[:-4], dfb.iloc[:-4]
@@ -76,6 +81,33 @@ class GuardTests(unittest.TestCase):
         self.assertIn("guard", sig["reason"])
         self.assertEqual(sig["resid_tstat"], -0.5)
         self.assertEqual(sig["adf_stat"], -0.5)  # deprecated alias
+
+    def test_blocked_entry_does_not_reappear_next_bar(self):
+        # Truncating at the 2.08 bar leaves a second consecutive crossing-back
+        # entry after the blocked 2.22 bar. The old one-bar check saw the
+        # unguarded replay already short and let the position reappear.
+        dfa, dfb = hump_data()
+        dfa, dfb = dfa.iloc[:-3], dfb.iloc[:-3]
+        sig = strategy.calculate_signal(dfa, dfb, CFG)
+        self.assertEqual(sig["position"], 0)
+        self.assertEqual(sig["state"], "FLAT")
+        self.assertTrue(sig["guard_blocked"])
+        self.assertIn("guard", sig["reason"])
+
+    def test_guard_is_rechecked_and_can_clear_next_bar(self):
+        # First entry bar blocked, next bar's calmer window allows entry.
+        dfa, dfb = hump_data()
+        dfa, dfb = dfa.iloc[:-3], dfb.iloc[:-3]
+        values = iter([-0.5, -5.0, -5.0])
+        orig = strategy.resid_tstat
+        try:
+            strategy.resid_tstat = lambda w: next(values)
+            sig = strategy.calculate_signal(dfa, dfb, CFG)
+        finally:
+            strategy.resid_tstat = orig
+        self.assertEqual(sig["position"], -1)
+        self.assertFalse(sig["guard_blocked"])
+        self.assertEqual(sig["resid_tstat"], -5.0)
 
     def test_stationary_window_keeps_entry(self):
         dfa, dfb = hump_fixture()

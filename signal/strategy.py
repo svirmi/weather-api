@@ -75,14 +75,10 @@ def rolling_residual(aligned: pd.DataFrame, lookback: int) -> pd.DataFrame:
     return out
 
 
-def replay_positions(z: pd.Series, entry_z: float, exit_z: float, stop_z: float) -> pd.Series:
-    """Replay the z-score path into positions with crossing-back entries.
-
-    Canonical semantics (matches Go engine): on a non-finite z the previous
-    position is held (not forced flat) and prev is reset to NaN, so an entry
-    always requires two consecutive finite bars with a turn toward zero.
-    """
+def _replay(z: pd.Series, entry_z: float, exit_z: float, stop_z: float, guard_at=None):
+    """Shared position replay; optionally suppress fresh entries at bar i."""
     positions = np.zeros(len(z), dtype=int)
+    blocked = np.zeros(len(z), dtype=bool)
     pos = 0
     prev_z = np.nan
     values = z.to_numpy()
@@ -92,20 +88,56 @@ def replay_positions(z: pd.Series, entry_z: float, exit_z: float, stop_z: float)
             prev_z = np.nan
             continue
         crossing_back = np.isfinite(prev_z)
+        next_pos = pos
         if pos == 0:
             if z_val >= entry_z and crossing_back and z_val < prev_z:
-                pos = -1
+                next_pos = -1
             elif z_val <= -entry_z and crossing_back and z_val > prev_z:
-                pos = 1
+                next_pos = 1
         elif pos == -1:
             if z_val <= exit_z or z_val >= stop_z:
-                pos = 0
+                next_pos = 0
         elif pos == 1:
             if z_val >= -exit_z or z_val <= -stop_z:
-                pos = 0
+                next_pos = 0
+        if pos == 0 and next_pos != 0 and guard_at is not None and guard_at(i):
+            next_pos = 0
+            blocked[i] = True
+        pos = next_pos
         positions[i] = pos
         prev_z = z_val
-    return pd.Series(positions, index=z.index)
+    return pd.Series(positions, index=z.index), pd.Series(blocked, index=z.index)
+
+
+def replay_positions(z: pd.Series, entry_z: float, exit_z: float, stop_z: float) -> pd.Series:
+    """Replay the z-score path into positions with crossing-back entries.
+
+    Canonical semantics (matches Go engine): on a non-finite z the previous
+    position is held (not forced flat) and prev is reset to NaN, so an entry
+    always requires two consecutive finite bars with a turn toward zero.
+    """
+    positions, _ = _replay(z, entry_z, exit_z, stop_z)
+    return positions
+
+
+def replay_positions_with_guard(
+    z: pd.Series, residual: pd.Series, lookback: int,
+    entry_z: float, exit_z: float, stop_z: float,
+):
+    """Replay with the turbulence guard checked at every fresh entry bar.
+
+    A suppressed entry leaves the book flat and is re-evaluated on the next
+    bar, so a blocked entry cannot reappear without passing the guard.
+    """
+    residuals = residual.to_numpy()
+
+    def guard_at(i):
+        window = residuals[max(0, i - lookback + 1):i + 1]
+        if len(window) < 3 or not np.isfinite(window).all():
+            return False
+        return guard_blocks_entry(resid_tstat(window))
+
+    return _replay(z, entry_z, exit_z, stop_z, guard_at=guard_at)
 
 
 def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> dict:
@@ -124,19 +156,16 @@ def calculate_signal(bars_a: pd.DataFrame, bars_b: pd.DataFrame, cfg: dict) -> d
     stats = rolling_residual(aligned, cfg["lookback"])
     if stats["z"].notna().sum() == 0:
         return out
-    positions = replay_positions(stats["z"], cfg["entry_z"], cfg["exit_z"], cfg["stop_z"])
+    positions, blocked = replay_positions_with_guard(
+        stats["z"], stats["residual"], cfg["lookback"],
+        cfg["entry_z"], cfg["exit_z"], cfg["stop_z"],
+    )
     last = stats.iloc[-1]
     pos = int(positions.iloc[-1])
     beta = float(last["beta"])
     window = stats["residual"].iloc[-cfg["lookback"]:].to_numpy()
     tstat = resid_tstat(window) if (len(window) >= 3 and np.isfinite(window).all()) else math.nan
-    guard_blocked = False
-    if pos != 0 and guard_blocks_entry(tstat):
-        prev_pos = int(positions.iloc[-2]) if len(positions) >= 2 else 0
-        if prev_pos == 0:
-            # Fresh entry under a non-reverting window: stay flat, exits unaffected.
-            pos = 0
-            guard_blocked = True
+    guard_blocked = bool(blocked.iloc[-1])
     if guard_blocked:
         reason = "turbulence guard: residual non-reverting"
     elif pos:

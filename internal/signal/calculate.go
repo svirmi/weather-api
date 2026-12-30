@@ -111,6 +111,7 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 
 	// Step 2: z-score of the residual over the same rolling window.
 	type point struct {
+		idx                    int
 		t, z, beta, askA, askB float64
 	}
 	var zseries []point
@@ -133,7 +134,7 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 			continue
 		}
 		zseries = append(zseries, point{
-			t: series[i].t, z: (resid[i] - avg) / sd, beta: betaAt[i],
+			idx: i, t: series[i].t, z: (resid[i] - avg) / sd, beta: betaAt[i],
 			askA: series[i].askA, askB: series[i].askB,
 		})
 	}
@@ -144,14 +145,28 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	pos := 0
 	var prevZ float64 = math.NaN()
 	var prevT int64 = -1
+	guardBlocked := false
 	const barStep = int64(14400) // 4H bars: entries need consecutive finite bars
-	prevPosBeforeLast := 0
 	for _, p := range zseries {
 		if !isFinite(p.z) {
 			continue
 		}
-		prevPosBeforeLast = pos
-		pos, prevZ, prevT = stepState(pos, prevZ, prevT, int64(p.t), p.z, cfg, barStep)
+		prevPos := pos
+		nextPos, nextZ, nextT := stepState(pos, prevZ, prevT, int64(p.t), p.z, cfg, barStep)
+		blocked := false
+		// Turbulence guard: check every fresh entry, not just the newest bar.
+		if prevPos == 0 && nextPos != 0 {
+			tstat := math.NaN()
+			if p.idx >= cfg.Lookback-1 {
+				tstat = residTStat(resid[p.idx-cfg.Lookback+1 : p.idx+1])
+			}
+			if guardBlocksEntry(tstat) {
+				nextPos = 0
+				blocked = true
+			}
+		}
+		pos, prevZ, prevT = nextPos, nextZ, nextT
+		guardBlocked = blocked
 	}
 
 	last := zseries[len(zseries)-1]
@@ -162,19 +177,12 @@ func Calculate(cfg PairConfig, barsA, barsB []Bar) Signal {
 	sig.AskB = last.askB
 	sig.NotionalA = DefaultNotional
 	sig.NotionalB = DefaultNotional * last.beta
-	// Turbulence guard: suppress fresh entries on non-reverting windows.
 	if cfg.Lookback <= len(resid) {
-		trailing := resid[len(resid)-cfg.Lookback:]
-		if adf := residTStat(trailing); guardBlocksEntry(adf) {
-			sig.AdfStat = adf
-			if pos != 0 && prevPosBeforeLast == 0 {
-				pos = 0
-				sig.GuardBlocked = true
-			}
-		} else if isFinite(adf) {
-			sig.AdfStat = adf
+		if tstat := residTStat(resid[len(resid)-cfg.Lookback:]); isFinite(tstat) {
+			sig.AdfStat = tstat
 		}
 	}
+	sig.GuardBlocked = guardBlocked
 	sig.Position = pos
 	switch pos {
 	case 1:
