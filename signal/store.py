@@ -7,36 +7,34 @@ import psycopg
 
 from .strategy import PAIRS
 
-# BARS_SQL resamples collected 1 Hz rows into CLOSED 4H ask buckets.
+# Bars are the last ask in each CLOSED 4H bucket. Each bucket is fetched with
+# an index-backed `ORDER BY ts_sec DESC LIMIT 1` lookup (PK (ts_sec, symbol))
+# instead of aggregating and sorting the entire 35-day 1 Hz table.
 #
 # The upper bound excludes the currently forming bucket. Including it made the
 # newest bar's "close" a mid-bucket snapshot, so the z-score and any entry
 # decision drifted within the 4H window and could flicker in and out on
 # partial data. Only completed buckets are tradable.
-BARS_SQL = """
-SELECT extract(epoch FROM date_bin('4 hours', ts_sec, to_timestamp(0)))::bigint AS t,
-       symbol,
-       (array_agg(ask ORDER BY ts_sec DESC))[1]::double precision AS ask
-FROM book_l1
-WHERE symbol = ANY(%s) AND ts_sec >= %s
-  AND ts_sec < date_bin('4 hours', now(), to_timestamp(0))
-GROUP BY 1, 2
-ORDER BY 1
-"""
+BUCKET_SECONDS = 4 * 60 * 60
+BUCKET = timedelta(seconds=BUCKET_SECONDS)
 
-BARS_WINDOW_SQL = """
-SELECT extract(epoch FROM date_bin('4 hours', ts_sec, to_timestamp(0)))::bigint AS t,
-       symbol,
-       (array_agg(ask ORDER BY ts_sec DESC))[1]::double precision AS ask
-FROM book_l1
-WHERE symbol = ANY(%s) AND ts_sec >= %s AND ts_sec < %s
-  AND ts_sec < date_bin('4 hours', now(), to_timestamp(0))
-GROUP BY 1, 2
-ORDER BY 1
+LAST_ASK_SQL = """
+SELECT s.symbol, picked.ask::double precision AS ask
+FROM unnest(%s::text[]) AS s(symbol)
+CROSS JOIN LATERAL (
+    SELECT ask
+    FROM book_l1
+    WHERE ts_sec >= %s AND ts_sec < %s
+      AND symbol = s.symbol
+    ORDER BY ts_sec DESC
+    LIMIT 1
+) AS picked
+ORDER BY s.symbol
 """
 
 # Overlap re-fetched on every refresh so the latest closed bucket converges.
 INCREMENTAL_OVERLAP = timedelta(hours=8)
+QUERY_OPTIONS = "-c statement_timeout=10000"
 
 
 def all_symbols():
@@ -46,6 +44,25 @@ def all_symbols():
             if s not in out:
                 out.append(s)
     return out
+
+
+def _floor_bucket(ts: datetime) -> datetime:
+    secs = int(ts.timestamp())
+    return datetime.fromtimestamp((secs // BUCKET_SECONDS) * BUCKET_SECONDS, timezone.utc)
+
+
+def _bucket_windows(lo: datetime, hi: datetime):
+    """Yield (bucket_start, query_lo, query_hi) clipped to [lo, hi)."""
+    if lo >= hi:
+        return
+    start = _floor_bucket(lo)
+    while start < hi:
+        end = start + BUCKET
+        query_lo = max(start, lo)
+        query_hi = min(end, hi)
+        if query_lo < query_hi:
+            yield start, query_lo, query_hi
+        start = end
 
 
 def _frame(rows):
@@ -61,25 +78,35 @@ def _frame(rows):
     return out
 
 
+def _last_asks(dsn: str, lo: datetime, hi: datetime):
+    windows = list(_bucket_windows(lo, hi))
+    if not windows:
+        return []
+    rows = []
+    with psycopg.connect(dsn, connect_timeout=10, options=QUERY_OPTIONS) as conn:
+        with conn.cursor() as cur:
+            for start, query_lo, query_hi in windows:
+                cur.execute(LAST_ASK_SQL, (all_symbols(), query_lo, query_hi))
+                t = int(start.timestamp())
+                rows.extend((t, symbol, ask) for symbol, ask in cur.fetchall())
+    return rows
+
+
 def fetch_bars(dsn: str, days: int = 35):
     """Resample collected 1 Hz asks into 4H last-ask bars (full load)."""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
-    with psycopg.connect(dsn, connect_timeout=10) as conn:
-        with conn.cursor() as cur:
-            cur.execute(BARS_SQL, (all_symbols(), since))
-            rows = cur.fetchall()
-    return _frame(rows)
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    upper = _floor_bucket(now)
+    return _frame(_last_asks(dsn, since, upper))
 
 
 def fetch_bars_window(dsn: str, since, until=None):
     """Resample a bounded window (incremental refresh path, 10s timeout)."""
+    now = datetime.now(timezone.utc)
     if until is None:
-        until = datetime.now(timezone.utc)
-    with psycopg.connect(dsn, connect_timeout=10, options="-c statement_timeout=10000") as conn:
-        with conn.cursor() as cur:
-            cur.execute(BARS_WINDOW_SQL, (all_symbols(), since, until))
-            rows = cur.fetchall()
-    return _frame(rows)
+        until = now
+    upper = min(until, _floor_bucket(now))
+    return _frame(_last_asks(dsn, since, upper))
 
 
 def merge_bars(cached: dict, delta: dict, cutoff) -> dict:
